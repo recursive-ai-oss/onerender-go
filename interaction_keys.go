@@ -114,7 +114,16 @@ func (p *Page) keyDown(k KeyInput) {
 		// the page sees it, but it cannot cancel the pick.
 		cancelable, st.upPlain = false, true
 	}
+	focused := st.focus
 	ok := p.dispatchTrusted(target, "keydown", true, cancelable, fill)
+	p.syncAfterListeners()
+	if k.Key == " " && !k.Repeat {
+		// Space activates on release, and only where it went down.
+		st.spaceOn = NoNode
+		if ok {
+			st.spaceOn = focused
+		}
+	}
 	p.restyleInteraction()
 	if k.TextFollows {
 		// The host sends the character as text next; this key only tells the
@@ -134,6 +143,7 @@ func (p *Page) keyDown(k KeyInput) {
 	if makesCharacter(k) && !p.dispatchTrusted(target, "keypress", true, true, fill) {
 		return
 	}
+	p.syncAfterListeners()
 	wasOpen := st.open
 	p.keyDefault(k)
 	if st.open != wasOpen {
@@ -233,8 +243,16 @@ func (p *Page) keyUp(k KeyInput) {
 		st.chgPending = false
 		p.dispatchTrusted(st.chgID, "change", true, false, nil)
 	}
+	p.syncAfterListeners()
 	if !ok || st.focus == NoNode {
 		return
+	}
+	if k.Key == " " {
+		on := st.spaceOn
+		st.spaceOn = NoNode
+		if on != st.focus {
+			return
+		}
 	}
 	if k.Key == " " && k.Modifiers&(ModControl|ModAlt|ModMeta) == 0 && p.takesSummaryKeys(st.focus) {
 		p.activateSummary(st.focus)
@@ -246,9 +264,9 @@ func (p *Page) keyUp(k KeyInput) {
 	}
 	if k.Key == " " {
 		switch c.kind {
-		case ckCheckbox, ckRadio, ckButton, ckInputButton, ckFile, ckColor:
+		case ckCheckbox, ckRadio, ckButton, ckInputButton, ckImage, ckFile, ckColor:
 			if !(c.kind == ckRadio && c.checked) {
-				p.Activate(st.focus)
+				p.userActivate(st.focus)
 			}
 		}
 	}

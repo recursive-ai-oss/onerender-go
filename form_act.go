@@ -391,23 +391,47 @@ func (p *Page) undoRedo(id NodeID, c *ctl, redo bool) {
 	p.dispatchTrusted(id, "input", true, false, func(ev *Event) { ev.InputType = typ })
 }
 
+// implicitSubmit is Enter in a field (HTML Standard section 4.10.21.2): it
+// clicks the form's default button, the first submit button in tree order,
+// unless that is disabled. A form without one submits itself when it has no
+// more than one field that blocks implicit submission.
 func (p *Page) implicitSubmit(id NodeID) {
+	p.syncAfterListeners()
 	form := p.formOwner(id)
 	if form == NoNode {
 		return
 	}
-	for i := 1; i < len(p.tree.nodes); i++ {
-		n := NodeID(i)
-		if p.tree.nodes[n].removed || p.formOwner(n) != form {
-			continue
-		}
-		if c := p.control(n); c != nil && (c.kind == ckButton && attrOr(p.tree, n, "type") != "button" && attrOr(p.tree, n, "type") != "reset" || c.kind == ckInputButton && c.typ == "submit") {
+	fields := 0
+	for _, n := range p.formControls(form) {
+		if p.isSubmitButton(n) {
 			if !p.Disabled(n) {
-				p.Activate(n)
+				p.userActivate(n)
 			}
 			return
 		}
+		if p.blocksImplicitSubmission(n) {
+			fields++
+		}
 	}
+	// without a button only Enter in such a field submits (observed in
+	// browsers)
+	if fields <= 1 && p.blocksImplicitSubmission(id) {
+		p.requestSubmit(form, NoNode)
+	}
+}
+
+// blocksImplicitSubmission reports whether a control is one of the fields that
+// stop a form with no submit button from submitting on Enter when it has two.
+func (p *Page) blocksImplicitSubmission(id NodeID) bool {
+	c := p.control(id)
+	if c == nil || c.kind != ckText {
+		return false
+	}
+	switch c.typ {
+	case "checkbox", "radio":
+		return false
+	}
+	return true
 }
 
 // ---- caret geometry --------------------------------------------------------

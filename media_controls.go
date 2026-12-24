@@ -1274,25 +1274,32 @@ func (p *Page) mediaContext(ctx *onehtml.StyleContext) {
 		}
 		b := m.styleBits()
 		if b&1 != 0 {
-			ctx.Playing = append(ctx.Playing, n)
+			l := styleLists(ctx)
+			l.Playing = append(l.Playing, n)
 		}
 		if b&2 != 0 {
-			ctx.Paused = append(ctx.Paused, n)
+			l := styleLists(ctx)
+			l.Paused = append(l.Paused, n)
 		}
 		if b&4 != 0 {
-			ctx.Seeking = append(ctx.Seeking, n)
+			l := styleLists(ctx)
+			l.Seeking = append(l.Seeking, n)
 		}
 		if b&8 != 0 {
-			ctx.Buffering = append(ctx.Buffering, n)
+			l := styleLists(ctx)
+			l.Buffering = append(l.Buffering, n)
 		}
 		if b&16 != 0 {
-			ctx.Stalled = append(ctx.Stalled, n)
+			l := styleLists(ctx)
+			l.Stalled = append(l.Stalled, n)
 		}
 		if b&32 != 0 {
-			ctx.Muted = append(ctx.Muted, n)
+			l := styleLists(ctx)
+			l.Muted = append(l.Muted, n)
 		}
 		if b&64 != 0 {
-			ctx.VolumeLocked = append(ctx.VolumeLocked, n)
+			l := styleLists(ctx)
+			l.VolumeLocked = append(l.VolumeLocked, n)
 		}
 	}
 }

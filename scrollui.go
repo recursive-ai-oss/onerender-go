@@ -164,12 +164,14 @@ func (p *Page) styleScrollUI(ctx *onehtml.StyleContext) {
 	s := &p.scrollUI
 	for _, k := range s.disabled {
 		if n := p.DOMNode(k.owner); n.Valid() {
-			ctx.DisabledScrollButtons = append(ctx.DisabledScrollButtons, onehtml.ScrollButton{Element: n, Direction: scrollButtonDirs[k.dir]})
+			l := styleLists(ctx)
+			l.DisabledScrollButtons = append(l.DisabledScrollButtons, onehtml.ScrollButton{Element: n, Direction: scrollButtonDirs[k.dir]})
 		}
 	}
 	for _, id := range s.current {
 		if n := p.DOMNode(id); n.Valid() {
-			ctx.TargetCurrent = append(ctx.TargetCurrent, n)
+			l := styleLists(ctx)
+			l.TargetCurrent = append(l.TargetCurrent, n)
 		}
 	}
 }
@@ -540,7 +542,7 @@ func (p *Page) scrollNavKey(k KeyInput) bool {
 	t := p.tree
 	switch k.Key {
 	case "Enter", " ":
-		p.Activate(id)
+		p.userActivate(id)
 		return true
 	case "ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp":
 		if t.nodes[id].pseudo != PseudoScrollMarker {

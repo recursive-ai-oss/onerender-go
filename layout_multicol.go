@@ -1394,9 +1394,15 @@ func roomFor(n, root *Fragment, cuts []Cut, heightOf func(int) float64, old mcHi
 		// was moved whole to the next one.
 		j--
 	}
-	end := cuts[j].Start + heightOf(j)
+	// A repeated table header above the container takes room from the
+	// fragmentainer: what follows it is drawn that much lower.
+	end := cuts[j].Start + heightOf(j) - cuts[j].Head
 	first := end - ny
-	rest := heightOf(min(j+1, len(cuts)-1))
+	k := min(j+1, len(cuts)-1)
+	rest := heightOf(k)
+	if k > j {
+		rest -= cuts[k].Head
+	}
 	if first < 1 || rest < 1 {
 		return h, false
 	}

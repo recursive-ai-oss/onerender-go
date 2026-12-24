@@ -167,6 +167,11 @@ type Event struct {
 	PropertyName, AnimationName, PseudoElement string
 
 	iface string
+	// fromPointer marks the click a press and release of a pointer made;
+	// ptrX and ptrY are then where the pointer was, with the fraction that
+	// ClientX and ClientY of a click drop.
+	fromPointer bool
+	ptrX, ptrY  float64
 
 	stopped, stoppedImmediate, passive bool
 }
@@ -217,7 +222,10 @@ type eventTable struct {
 	byTarget map[NodeID][]*listener
 	snap     []*listener // the listener copies of the dispatches under way
 	next     ListenerID
-	observer func(*Event)
+	// ran counts the listener calls and synced is the count the form
+	// controls were last brought up to date at.
+	ran, synced uint64
+	observer    func(*Event)
 	// blockingTouch is set once a touch listener that may cancel has been
 	// added, and stays set when it is removed.
 	blockingTouch bool
@@ -316,7 +324,20 @@ func (p *Page) eventPath(target NodeID) []NodeID {
 // event; Trusted is left as the caller set it. Panics in listeners are
 // recovered and recorded in Diagnostics so one listener cannot stop the
 // rest.
+//
+// A click event the page made, dispatched again, also runs the activation
+// behavior of what it reaches (a checkbox toggles, a submit button submits),
+// as a script dispatching a mouse event does. An event the host builds is a
+// plain Event and runs none; [Page.Activate] clicks an element.
 func (p *Page) DispatchEvent(target NodeID, ev *Event) bool {
+	if isClick(ev) {
+		return p.dispatchClick(target, ev)
+	}
+	return p.dispatch(target, ev)
+}
+
+// dispatch runs the listeners of ev along the path to target.
+func (p *Page) dispatch(target NodeID, ev *Event) bool {
 	if target != NodeDocument && target != NodeWindow && !p.tree.valid(target) {
 		return true
 	}
@@ -421,6 +442,7 @@ func (p *Page) DispatchEvent(target NodeID, ev *Event) bool {
 }
 
 func (p *Page) callListener(l *listener, ev *Event) {
+	p.evt.ran++
 	defer func() {
 		if r := recover(); r != nil {
 			// A listener is host code: its panic must not end the dispatch of

@@ -7,6 +7,11 @@ All notable changes to this module are documented here. The format follows [Keep
 ### Added
 - Long press: a finger held still fires `contextmenu`, then selects the word under it in page text, a text field or an editing host, and lifting it does not click. It happens in the `SetTime` or `Advance` call that reaches its time; `Page.NextLongPressTime` says when that is and `InputOptions.LongPressDelay` (default 500 ms) how long it takes. A host that never advances time gets taps as before.
 - A tap with two fingers no longer clicks.
+
+## 1.6.0 - 2026-12-24
+
+### Added
+- `DisplayList.Grow(items, glyphs)` reserves room in a list whose size is roughly known, so building a large one does not copy it again and again.
 - Selected text can be dragged: page text, and text in text fields and contenteditable. A press on the selection keeps it (Shift extends it, a click without moving puts the caret there), and the drag carries the text, with its markup outside text fields. Dropped on an editable place in the page it moves, or copies with Ctrl. Passwords are not dragged.
 - `Page.FinishDrag` ends a drag the host handed to the system, and after a move deletes the dragged text from its field or editing host.
 - `Page.Fonts`: the fonts a page shows text in, with the `@font-face` faces the document has loaded, to give another page as `Options.Fonts`; for text a host lays out on its own, such as canvas text. (A CSS colour is read with `css.ParseColor` of the onehtml module and `ColorFrom`.)
@@ -153,6 +158,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - A `meter` with `appearance: none` draws its bar and value with the user-agent gradients of each region, or with the background and radius an author gives `::-webkit-meter-bar` and the `::-webkit-meter-*-value` parts; the bar's height takes the author's.
 
 ### Changed
+- Writing tagged PDF allocates less: about half as many allocations for each tagged table cell, and less memory, with the same file.
 - An `img` with a `src` it cannot show and no `alt` attribute shows the broken-picture icon, with its `title` beside it, unless both its dimensions are set, as browsers do; it took no room before.
 - A `source` of a `picture` no longer takes the `src` of the `img` as a 1x candidate beside its own `srcset`, so a `source` of `large.png 2x` alone is used at every pixel ratio. A `source` whose `srcset` names no candidate is passed over.
 - Vertical emphasis marks follow the browsers: in `vertical-rl` and `vertical-lr` lines marks of every shape stand upright (CSS Text Decoration 4 section 3.2), centred on their own glyphs and, from a fallback face, by that face's ascent and descent; with no half-leading to spare they reach no further into the content area than browsers let them. Upright text from a fallback face is centred the same way.
@@ -289,7 +295,24 @@ All notable changes to this module are documented here. The format follows [Keep
 - `Options.DarkScheme` and `Options.ReducedMotion`: set the same fields of `MediaFeatures` in `Options.Media`, which replaces them when set.
 
 ### Fixed
+- Printing: a table header or footer group too tall for the page is no longer repeated (one taller than a quarter of the page is laid out once, where it stands, as browsers print it), and repeated headers leave room for the rows: with nested tables, tables side by side, captions, table borders, wide border spacing, columns after a table and spanning cells cut at a page end, content no longer ends up off the page or left out.
+- A click acts on the control as its click listeners left it: a button they disable, take out of the document or turn into a plain button no longer submits, resets or opens anything, and one they move to another form submits that form. A `submit` listener's changes are in the entries, and a form it takes out of the document is not submitted. A host that repeated these checks can drop them.
+- An input button with an empty label (`type=button` without a `value`, or any input button with `value=""`) is as tall as one with text, and a `submit` or `reset` input with `value=""` no longer shows the default label.
+- A focused element taken out of the tree with `Tree.Remove` loses focus (`blur`, `focusout`) at the next `Page.Frame`, and what is then under a still pointer is hovered. When a release removes what was under the pointer, its `pointerover` carries that release's button, and names the parent as where the pointer came from.
+- With the mouse or a tap, a checkbox or radio button is checked before the `click` listeners run, as with the keyboard, so they read the new state; `input` and `change` no longer fire for one a listener removed or gave another type. A canceled click on a radio button leaves it checked when the button that had the check has left the group, as browsers do.
+- Enter on a list box, a slider or a date or time field submits the form; in a form without a submit button only Enter in a text field does.
+- A focused control that is disabled loses the focus at the next `Frame`, with `blur` and `focusout`.
+- A box whose type changes between checkbox and radio button keeps its checkedness.
+- `Activate` on an element inside a disabled button dispatches the click; the button does nothing.
+- An image button (`input type=image`) submits its form with the `x` and `y` entries of the point clicked (counted from its padding edge, so negative on the border; 0 and 0 without a pointer), can be focused and pressed with Enter or Space, and opens popovers. A host that submitted on its click can drop that.
+- Enter in a field submits a form that has no submit button and at most one text field, and Enter on a checkbox or radio button submits as in a text field. The default button is the first submit button in tree order, and `type` is read without regard to case. A `form` attribute that names no form now leaves a control without one.
+- Enter on a focused link clicks it. A host that did this itself would now see two clicks.
+- Space clicks only where its key went down, and not after a listener canceled `keydown`.
+- Clicks made by a key, a label or a `summary` key press are trusted, as in browsers.
+- A listener that calls `Activate` again from the click it is handling, or submits a form again from its `submit` listener, no longer overflows the stack.
+- A click event a host dispatches again with `DispatchEvent` runs the element's activation behavior, as a script dispatching a mouse event does. An event a host builds runs none.
 - The memory that decoded images take is bounded. A page kept every image it had decoded for as long as it lived; it now keeps up to `Limits.MaxImageBytes` (new, default 512 MiB), drops the least recently used past that and decodes them again when asked, and notes a diagnostic. Animated images whose frames do not fit in half of it show as still images, and `raster` holds no more than the default during one render.
+- A box that clips what it holds (`overflow`, `contain: paint`) and is cut by a page or column break now clips each of its pieces to that piece's own padding box: before, the clip could reach past the end of the box on its last page, over what follows. Fixed and absolutely positioned boxes inside such a box are no longer drawn outside it.
 - `Options.ImageSource` is now asked about `data:` URLs too, before the page decodes them, as its documentation says. A source that answers for every address it is given now answers for those as well; one that declines leaves them to the page as before.
 - Flex and grid containers nested inside one another with percentage heights (`height: 100%`, `min-height: 100%`, as application layouts have) lay out in time that grows with their number. The work doubled at each level of flex containers, so about twenty levels took seconds and hundreds of megabytes, and grid containers measured their contents again at every level.
 - Contents of flex and grid containers with percentage sizes are no longer left where an earlier measuring step had them: in some nestings the rows of a grid, text in vertical writing, or a relatively positioned box sat a few pixels or more out of place.

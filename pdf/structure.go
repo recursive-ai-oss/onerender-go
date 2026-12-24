@@ -1,8 +1,8 @@
 package pdf
 
 import (
-	"slices"
-	"strconv"
+	"fmt"
+	"math"
 
 	"recursiveai.org/go/onepdf"
 	"recursiveai.org/go/onerender"
@@ -14,46 +14,100 @@ import (
 // and no walk needs recursion.
 
 const (
-	kidElem = iota
+	kidElem = iota + 1
 	kidMCID
 	kidAnnot
 )
 
+// structKid is one child of an element. The children of all elements share
+// one list, each naming the next child of the same parent, so that an element
+// with a child or two has no slice of its own.
 type structKid struct {
-	kind int
-	elem int // kidElem: the child
-	page int // kidMCID: the page
-	mcid int
-	ann  int // kidAnnot: index in the writer's link list
+	kind uint8
+	ref  int32 // kidElem: the child; kidAnnot: index in the writer's link list
+	page int32 // kidMCID: the page
+	mcid int32
+	next int32 // index of the next child, 0 after the last
 }
 
 type structElem struct {
-	role     string
-	parent   int
-	alt      string
-	lang     string
-	scope    string
-	col, row int
+	role string
+	// text holds the alternative text and language, which few elements have.
+	text     *elemText
 	owner    uint32
-	kids     []structKid
-	page     int // page of the first marked content, -1 none
+	parent   int32
+	page     int32 // page of the first marked content, -1 none
+	first    int32 // first and last child, 0 none
+	last     int32
+	col, row int32
+	scope    string // a constant: "Row", "Column", "Both" or empty
 }
 
+type elemText struct{ alt, lang string }
+
+func (e *structElem) alt() string {
+	if e.text == nil {
+		return ""
+	}
+	return e.text.alt
+}
+
+// blockSize is how many entries one block of a blockList holds.
+const blockSize = 256
+
+// blockList is a list that grows by whole blocks: a tagged long document has
+// tens of thousands of entries, and growing one slice would copy them over
+// and over.
+type blockList[T any] struct {
+	blocks []*[blockSize]T
+	n      int
+}
+
+func (l *blockList[T]) add(v T) int {
+	if l.n == len(l.blocks)*blockSize {
+		l.blocks = append(l.blocks, new([blockSize]T))
+	}
+	*l.at(l.n) = v
+	l.n++
+	return l.n - 1
+}
+
+// at returns entry i; the pointer stays good while the list grows.
+func (l *blockList[T]) at(i int) *T { return &l.blocks[i/blockSize][i%blockSize] }
+
 type mergeKey struct {
-	parent int
-	role   string
+	parent int32
 	owner  uint32
+	role   string
 }
 
 type structure struct {
-	elems []structElem
-	merge map[mergeKey]int
+	elems blockList[structElem]
+	// kids holds the children of every element; entry 0 is unused, so that 0
+	// means none.
+	kids  blockList[structKid]
+	merge map[mergeKey]int32
 	// dataTables holds the boxes of tables that have a header cell.
 	dataTables map[uint32]bool
 }
 
 func newStructure() *structure {
-	return &structure{elems: []structElem{{role: "Document", parent: -1, page: -1}}, merge: map[mergeKey]int{}, dataTables: map[uint32]bool{}}
+	s := &structure{merge: map[mergeKey]int32{}, dataTables: map[uint32]bool{}}
+	s.elems.add(structElem{role: "Document", parent: -1, page: -1})
+	s.kids.add(structKid{})
+	return s
+}
+
+// addKid appends a child to an element.
+func (s *structure) addKid(elem int, k structKid) {
+	i := int32(s.kids.add(k))
+	e := s.elems.at(elem)
+	if e.first == 0 {
+		e.first = i
+	} else {
+		s.kids.at(int(e.last)).next = i
+	}
+	e.last = i
 }
 
 // maxStructDepth is how deep an element may nest; deeper ones fold into their
@@ -62,7 +116,7 @@ const maxStructDepth = 96
 
 func (s *structure) depth(i int) int {
 	d := 0
-	for ; i > 0 && d <= maxStructDepth+1; i = s.elems[i].parent {
+	for ; i > 0 && d <= maxStructDepth+1; i = int(s.elems.at(i).parent) {
 		d++
 	}
 	return d
@@ -81,13 +135,16 @@ func (s *structure) elem(parent int, td *onerender.TagData, role string, owner u
 	if s.depth(parent) >= maxStructDepth {
 		return parent
 	}
-	k := mergeKey{parent, role, owner}
+	k := mergeKey{int32(parent), owner, role}
 	if owner != 0 {
 		if i, ok := s.merge[k]; ok {
-			return i
+			return int(i)
 		}
 	}
-	e := structElem{role: role, parent: parent, alt: td.Alt, lang: td.Lang, owner: owner, page: -1}
+	e := structElem{role: role, parent: int32(parent), owner: owner, page: -1}
+	if td.Alt != "" || td.Lang != "" {
+		e.text = &elemText{alt: td.Alt, lang: td.Lang}
+	}
 	switch td.Scope {
 	case "row", "rowgroup", "Row":
 		e.scope = "Row"
@@ -100,35 +157,32 @@ func (s *structure) elem(parent int, td *onerender.TagData, role string, owner u
 		e.scope = "Column"
 	}
 	if td.ColSpan > 1 {
-		e.col = td.ColSpan
+		e.col = clamp32(td.ColSpan)
 	}
 	if td.RowSpan > 1 {
-		e.row = td.RowSpan
+		e.row = clamp32(td.RowSpan)
 	}
-	i := len(s.elems)
-	if len(s.elems) == cap(s.elems) {
-		// Double the list: append's gentler growth for long lists copies it
-		// many more times, and a tagged long document has tens of thousands.
-		s.elems = slices.Grow(s.elems, max(len(s.elems), 64))
-	}
-	s.elems = append(s.elems, e)
-	s.elems[parent].kids = append(s.elems[parent].kids, structKid{kind: kidElem, elem: i})
+	i := s.elems.add(e)
+	s.addKid(parent, structKid{kind: kidElem, ref: int32(i)})
 	if owner != 0 {
-		s.merge[k] = i
+		s.merge[k] = int32(i)
 	}
 	return i
 }
 
+// clamp32 keeps a span within what an element stores.
+func clamp32(n int) int32 { return int32(min(n, math.MaxInt32)) }
+
 func (s *structure) addMCID(elem, page, mcid int) {
-	e := &s.elems[elem]
+	e := s.elems.at(elem)
 	if e.page < 0 {
-		e.page = page
+		e.page = int32(page)
 	}
-	e.kids = append(e.kids, structKid{kind: kidMCID, page: page, mcid: mcid})
+	s.addKid(elem, structKid{kind: kidMCID, page: int32(page), mcid: int32(mcid)})
 }
 
 func (s *structure) addAnnot(elem, ann int) {
-	s.elems[elem].kids = append(s.elems[elem].kids, structKid{kind: kidAnnot, ann: ann})
+	s.addKid(elem, structKid{kind: kidAnnot, ref: int32(ann)})
 }
 
 // structRole maps a tag to the structure type written for it. The painter's
@@ -136,8 +190,18 @@ func (s *structure) addAnnot(elem, ann int) {
 // mapping of PDF 2.0 and HTML-AAM.
 func structRole(td *onerender.TagData) string {
 	switch e := td.Element; e {
-	case "h1", "h2", "h3", "h4", "h5", "h6":
-		return "H" + e[1:]
+	case "h1":
+		return "H1"
+	case "h2":
+		return "H2"
+	case "h3":
+		return "H3"
+	case "h4":
+		return "H4"
+	case "h5":
+		return "H5"
+	case "h6":
+		return "H6"
 	case "p", "pre", "dt", "dd":
 		return "P"
 	case "blockquote":
@@ -220,7 +284,7 @@ func (e *emitter) holdsImage(from, to int) bool {
 func (e *emitter) bodyOf(li *tagInst) *tagInst {
 	if li.body == nil {
 		idx := e.w.st.elem(li.elem, &onerender.TagData{}, "LBody", 0)
-		li.body = &tagInst{elem: idx, role: "LBody", parent: li}
+		li.body = e.w.newTag(tagInst{elem: idx, role: "LBody", parent: li})
 	}
 	return li.body
 }
@@ -234,7 +298,7 @@ func (e *emitter) openTag(i int, it *onerender.Item, td *onerender.TagData) *tag
 		return nil
 	}
 	if td.Role == onerender.TagArtifact || (e.tags != nil && e.tags.artifact) {
-		return &tagInst{elem: -1, artifact: true, parent: e.tags}
+		return e.w.newTag(tagInst{elem: -1, artifact: true, parent: e.tags})
 	}
 	role := structRole(td)
 	if td.Element == "figure" && !e.holdsImage(i, int(it.Match)) {
@@ -260,7 +324,7 @@ func (e *emitter) openTag(i int, it *onerender.Item, td *onerender.TagData) *tag
 		layout = !e.w.st.dataTables[owner]
 	}
 	if layout && (isTableRole(role) || (role == "Caption" && parent != nil && parent.layoutTable)) {
-		t := &tagInst{elem: pelem, role: "", layoutTable: true, parent: e.tags}
+		t := e.w.newTag(tagInst{elem: pelem, layoutTable: true, parent: e.tags})
 		if parent != nil {
 			t.role = parent.role
 			t.link = ""
@@ -271,7 +335,7 @@ func (e *emitter) openTag(i int, it *onerender.Item, td *onerender.TagData) *tag
 		return t
 	}
 	idx := e.w.st.elem(pelem, td, role, it.ID.Owner())
-	t := &tagInst{elem: idx, role: e.w.st.elems[idx].role, parent: e.tags}
+	t := e.w.newTag(tagInst{elem: idx, role: e.w.st.elems.at(idx).role, parent: e.tags})
 	if role == "Link" && td.Link != "" {
 		t.link = td.Link
 	}
@@ -306,42 +370,60 @@ func (w *Writer) buildStructure(annotRef []onepdf.Ref, annotKey []int, annotPage
 	if err != nil {
 		return onepdf.Ref{}, err
 	}
-	refs := make([]onepdf.Ref, len(s.elems))
-	for i := range s.elems {
-		refs[i], err = doc.AddObject(onepdf.NewDict())
-		if err != nil {
-			return onepdf.Ref{}, err
+	// The elements take the object numbers that follow the root's, in order,
+	// so a parent can name its children before they are written and each
+	// element is one dictionary. A reference or name used many times is put in
+	// an interface once.
+	refs := make([]onepdf.Object, s.elems.n)
+	for i := range refs {
+		refs[i] = onepdf.Ref{Number: rootRef.Number + 1 + i}
+	}
+	var root onepdf.Object = rootRef
+	pageRefs := make([]onepdf.Object, len(w.pages))
+	for p := range w.pages {
+		pageRefs[p] = w.pages[p].ref
+	}
+	names := map[string]onepdf.Object{}
+	name := func(n string) onepdf.Object {
+		o, ok := names[n]
+		if !ok {
+			o = onepdf.Name(n)
+			names[n] = o
 		}
+		return o
 	}
 	// Marked content of each page, to give the parent tree.
 	pageMC := make([][]onepdf.Object, len(w.pages))
 	for p := range w.pages {
-		pageMC[p] = make([]onepdf.Object, len(w.pages[p].mcids))
+		pageMC[p] = make([]onepdf.Object, w.pages[p].mcids)
 	}
-	for i := range s.elems {
-		el := &s.elems[i]
+	var kids []onepdf.Object // the children of one element, reused
+	for i := range refs {
+		el := s.elems.at(i)
 		d := onepdf.NewDict()
 		d.Set("Type", onepdf.Name("StructElem"))
-		d.Set("S", onepdf.Name(el.role))
+		d.Set("S", name(el.role))
 		if el.parent < 0 {
-			d.Set("P", rootRef)
+			d.Set("P", root)
 		} else {
 			d.Set("P", refs[el.parent])
 		}
-		if el.page >= 0 && el.page < len(w.pages) {
-			d.Set("Pg", w.pages[el.page].ref)
+		if el.page >= 0 && int(el.page) < len(w.pages) {
+			d.Set("Pg", pageRefs[el.page])
 		}
-		if el.alt != "" {
-			d.Set("Alt", onepdf.TextString(el.alt))
-		}
-		if el.lang != "" {
-			d.Set("Lang", onepdf.TextString(el.lang))
+		if t := el.text; t != nil {
+			if t.alt != "" {
+				d.Set("Alt", onepdf.TextString(t.alt))
+			}
+			if t.lang != "" {
+				d.Set("Lang", onepdf.TextString(t.lang))
+			}
 		}
 		if el.scope != "" || el.col > 0 || el.row > 0 {
 			a := onepdf.NewDict()
 			a.Set("O", onepdf.Name("Table"))
 			if el.scope != "" {
-				a.Set("Scope", onepdf.Name(el.scope))
+				a.Set("Scope", name(el.scope))
 			}
 			if el.col > 0 {
 				a.Set("ColSpan", onepdf.Int(el.col))
@@ -351,30 +433,32 @@ func (w *Writer) buildStructure(annotRef []onepdf.Ref, annotKey []int, annotPage
 			}
 			d.Set("A", a)
 		}
-		var kids []onepdf.Object
-		for _, k := range el.kids {
+		kids = kids[:0]
+		for n := el.first; n != 0; {
+			k := s.kids.at(int(n))
+			n = k.next
 			switch k.kind {
 			case kidElem:
-				kids = append(kids, refs[k.elem])
+				kids = append(kids, refs[k.ref])
 			case kidMCID:
 				if k.page == el.page {
 					kids = append(kids, onepdf.Int(k.mcid))
 				} else {
 					m := onepdf.NewDict()
 					m.Set("Type", onepdf.Name("MCR"))
-					m.Set("Pg", w.pages[k.page].ref)
+					m.Set("Pg", pageRefs[k.page])
 					m.Set("MCID", onepdf.Int(k.mcid))
 					kids = append(kids, m)
 				}
-				if k.page < len(pageMC) && k.mcid < len(pageMC[k.page]) {
+				if int(k.page) < len(pageMC) && int(k.mcid) < len(pageMC[k.page]) {
 					pageMC[k.page][k.mcid] = refs[i]
 				}
 			case kidAnnot:
-				if k.ann < len(annotRef) && !annotRef[k.ann].IsZero() {
+				if a := int(k.ref); a < len(annotRef) && !annotRef[a].IsZero() {
 					o := onepdf.NewDict()
 					o.Set("Type", onepdf.Name("OBJR"))
-					o.Set("Obj", annotRef[k.ann])
-					o.Set("Pg", w.pages[annotPage[k.ann]].ref)
+					o.Set("Obj", annotRef[a])
+					o.Set("Pg", pageRefs[annotPage[a]])
 					kids = append(kids, o)
 				}
 			}
@@ -384,10 +468,14 @@ func (w *Writer) buildStructure(annotRef []onepdf.Ref, annotKey []int, annotPage
 		case 1:
 			d.Set("K", kids[0])
 		default:
-			d.Set("K", onepdf.NewArray(kids...))
+			d.Set("K", onepdf.NewArray(kids...)) // NewArray copies
 		}
-		if err := doc.SetObject(refs[i].Number, d); err != nil {
+		ref, err := doc.AddObject(d)
+		if err != nil {
 			return onepdf.Ref{}, err
+		}
+		if ref.Number != rootRef.Number+1+i {
+			return onepdf.Ref{}, fmt.Errorf("pdf: structure element %d is object %d", i, ref.Number)
 		}
 	}
 	// The parent tree maps each page's and annotation's key to its elements.
@@ -396,16 +484,13 @@ func (w *Writer) buildStructure(annotRef []onepdf.Ref, annotKey []int, annotPage
 		if len(pageMC[p]) == 0 {
 			continue
 		}
-		arr := onepdf.NewArray()
-		for _, o := range pageMC[p] {
+		for i, o := range pageMC[p] {
 			if o == nil {
-				arr.Append(onepdf.Int(0))
-				continue
+				pageMC[p][i] = onepdf.Int(0)
 			}
-			arr.Append(o)
 		}
 		nums.Append(onepdf.Int(p))
-		nums.Append(arr)
+		nums.Append(onepdf.NewArray(pageMC[p]...))
 	}
 	for k, key := range annotKey {
 		if annotRef[k].IsZero() {
@@ -421,15 +506,13 @@ func (w *Writer) buildStructure(annotRef []onepdf.Ref, annotKey []int, annotPage
 	if err != nil {
 		return onepdf.Ref{}, err
 	}
-	root := onepdf.NewDict()
-	root.Set("Type", onepdf.Name("StructTreeRoot"))
-	root.Set("K", refs[0])
-	root.Set("ParentTree", ptRef)
-	root.Set("ParentTreeNextKey", onepdf.Int(len(w.pages)+len(annotKey)))
-	if err := doc.SetObject(rootRef.Number, root); err != nil {
+	tree := onepdf.NewDict()
+	tree.Set("Type", onepdf.Name("StructTreeRoot"))
+	tree.Set("K", refs[0])
+	tree.Set("ParentTree", ptRef)
+	tree.Set("ParentTreeNextKey", onepdf.Int(len(w.pages)+len(annotKey)))
+	if err := doc.SetObject(rootRef.Number, tree); err != nil {
 		return onepdf.Ref{}, err
 	}
 	return rootRef, nil
 }
-
-var _ = strconv.Itoa

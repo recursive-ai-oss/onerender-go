@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 )
 
@@ -878,8 +880,11 @@ type DisplayList struct {
 	stack []scope
 	tmp   []scope
 	ids   map[ItemID]int32
-	node  NodeID
-	err   error // the first error an adder returned
+	// idsRoom is how many ids the map is known to have room for: a map does
+	// not say, and keeps its size when cleared.
+	idsRoom int
+	node    NodeID
+	err     error // the first error an adder returned
 
 	gradients []Gradient
 	stops     []GradientStop
@@ -947,6 +952,7 @@ func (l *DisplayList) Clear() {
 	l.view = Rect{}
 	l.items = l.items[:0]
 	l.stack = l.stack[:0]
+	l.idsRoom = max(l.idsRoom, len(l.ids))
 	clear(l.ids)
 	l.gradients, l.stops = l.gradients[:0], l.stops[:0]
 	l.verbs, l.coords = l.verbs[:0], l.coords[:0]
@@ -973,6 +979,35 @@ func (l *DisplayList) Clear() {
 	l.textUnits, l.minor, l.pathVerbs, l.strings = 0, 0, 0, 0
 	l.node = NoNode
 	l.err = nil
+}
+
+// Grow makes room for another items items and another glyphs glyphs, so that
+// adding that many does not copy the list's storage again and again. It adds
+// nothing and changes no item; call it on a new or cleared list whose size is
+// roughly known. Items count every item, pushes and pops too; glyphs count the
+// glyphs of all glyph runs. The other payloads (the runs themselves, borders,
+// paths and so on) still grow as they are used.
+//
+// A count of zero or less asks for nothing. Counts beyond what a list may hold
+// ([ListMaxItems], [ListMaxGlyphs]) are cut to that, so a count taken from
+// untrusted input cannot reserve more than a full list would take, which is
+// still hundreds of megabytes: bound such a count yourself. Room is kept by
+// [DisplayList.Clear].
+func (l *DisplayList) Grow(items, glyphs int) {
+	if n := min(items, ListMaxItems-len(l.items)); n > 0 {
+		l.items = slices.Grow(l.items, n)
+		if want := len(l.ids) + n; want > max(l.idsRoom, len(l.ids)) {
+			ids := make(map[ItemID]int32, want)
+			maps.Copy(ids, l.ids)
+			l.ids, l.idsRoom = ids, want
+		}
+	}
+	if n := min(glyphs, ListMaxGlyphs-len(l.glyphs)); n > 0 {
+		l.glyphs = slices.Grow(l.glyphs, n)
+		l.gx = slices.Grow(l.gx, n)
+		l.gy = slices.Grow(l.gy, n)
+		l.clusters = slices.Grow(l.clusters, n)
+	}
 }
 
 // Len returns the number of items.

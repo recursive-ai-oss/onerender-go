@@ -53,18 +53,18 @@ func (p *Page) activateSummary(id NodeID) {
 		p.defaultSummary = id
 		defer func() { p.defaultSummary = NoNode }()
 	}
-	p.Activate(id)
+	p.userActivate(id)
 }
 
 // summaryActivation returns the details element a click on target toggles,
 // or NoNode. Interactive content inside a summary keeps its click to itself
 // (HTML Standard section 4.11.2, the summary activation behaviour).
-func (p *Page) summaryActivation(target NodeID) NodeID {
+func (p *Page) summaryActivation(target NodeID, ev *Event) NodeID {
 	t := p.tree
 	if !t.valid(target) {
 		return NoNode
 	}
-	if p.lacksSummary(target) && (p.defaultSummary == target || p.clickFrom != nil && p.onDefaultSummary(target, p.clickFrom.in.X, p.clickFrom.in.Y)) {
+	if p.lacksSummary(target) && (p.defaultSummary == target || ev.fromPointer && p.onDefaultSummary(target, ev.ClientX, ev.ClientY)) {
 		return target
 	}
 	for a := target; a != NoNode && t.valid(a); a = t.nodes[a].parent {
@@ -273,4 +273,10 @@ func (t *Tree) attached(id NodeID) bool {
 		id = t.nodes[id].parent
 	}
 	return id == t.root
+}
+
+// rooted reports whether a node exists and hangs under the root: false for a
+// freed node, for one taken out with [Tree.Remove] and for NoNode.
+func (p *Page) rooted(id NodeID) bool {
+	return p.tree.valid(id) && p.tree.attached(id)
 }

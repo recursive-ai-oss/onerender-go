@@ -210,6 +210,11 @@ func (p *Page) Frame() {
 		st.hoverStale, late = true, st.keyScrolled
 		st.scrolled, st.keyScrolled = false, false
 	}
+	// No change set tells of a [Tree.Remove]. A node an edit freed is left to
+	// the edit, which says itself whether the hover is found again.
+	if st := p.in(); st.hover != NoNode && !p.rooted(st.hover) && (p.tree.valid(st.hover) || st.removedOnRelease > 0) {
+		st.hoverStale = true
+	}
 	if !late {
 		p.refreshHover()
 	}

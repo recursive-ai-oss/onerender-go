@@ -140,10 +140,10 @@ func (p *Page) focusDelegate(id NodeID) {
 	}
 }
 
-// focusFixup blurs the focused element when it became inert (HTML Standard
-// section 6.6.4, the focus fixup rule).
+// focusFixup blurs the focused element when it left the tree, became inert or
+// is a disabled control (HTML Standard section 6.6.4, the focus fixup rule).
 func (p *Page) focusFixup() {
-	if f := p.in().focus; f != NoNode && p.Inert(f) {
+	if f := p.in().focus; f != NoNode && (!p.rooted(f) || p.Inert(f) || p.control(f) != nil && p.tree.nodes[f].pseudo == 0 && p.Disabled(f)) {
 		p.Blur()
 	}
 }

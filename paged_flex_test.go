@@ -113,8 +113,8 @@ func TestPagedTableRowBreaksInSpareRoom(t *testing.T) {
 
 // A repeated header does not take the border spacing above it again.
 func TestPagedRepeatedHeaderTakesNoTopSpacing(t *testing.T) {
-	_, pd := paginateHTML(t, `<style>@page{size:300px 100px;margin:0}body{margin:0;font:10px/10px sans-serif}td,th{padding:0;height:30px}</style>
-<table style="border-collapse:separate;border-spacing:0 4px"><thead><tr><th>H</th></tr></thead><tr><td>a</td></tr><tr><td>b</td></tr><tr><td>c</td></tr><tr><td>d</td></tr></table>`, 300, 100, [4]float64{})
+	_, pd := paginateHTML(t, `<style>@page{size:300px 140px;margin:0}body{margin:0;font:10px/10px sans-serif}td,th{padding:0;height:30px}</style>
+<table style="border-collapse:separate;border-spacing:0 4px"><thead><tr><th>H</th></tr></thead><tr><td>a</td></tr><tr><td>b</td></tr><tr><td>c</td></tr><tr><td>d</td></tr></table>`, 300, 140, [4]float64{})
 	if len(pd.Pages) < 2 {
 		t.Fatalf("%d pages, want several", len(pd.Pages))
 	}

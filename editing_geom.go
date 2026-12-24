@@ -857,25 +857,63 @@ func (p *Page) refreshHover() {
 		return
 	}
 	old := st.hover
+	if st.removedOnRelease > 0 && old != NoNode && !p.rooted(old) {
+		// A click removed the element. The pointer is first over what is left
+		// of where it was, with that as where it came from, and from there
+		// moves to what is under it now (observed in Chrome).
+		old = p.overLeftBehind()
+		if t = p.hitElement(st.ptrX, st.ptrY); t == old {
+			p.restyleInteraction()
+			return
+		}
+	}
 	chain := st.hoverChain
-	if p.tree.valid(old) {
-		chain = p.ancestors(old)
-	} else {
-		// the element is gone; its ancestors that are left get leave events
+	if old != NoNode && !p.rooted(old) {
+		// Removed some other way: no events for it, leave events for those
+		// of its ancestors that are left and no longer hold the pointer.
 		var keep []NodeID
 		for _, n := range chain {
-			if n == NodeDocument || p.tree.valid(n) {
+			if n == NodeDocument || p.rooted(n) {
 				keep = append(keep, n)
 			}
 		}
 		chain = keep
+	} else if p.tree.valid(old) {
+		chain = p.ancestors(old)
 	}
 	st.hover = t
 	st.inPage = t != NoNode
-	e := st.hoverEvent()
-	p.crossingFrom(old, chain, t, e, 3)
+	p.crossingFrom(old, chain, t, st.hoverEvent(), 3)
 	st.hoverChain = p.ancestors(t)
 	p.restyleInteraction()
+}
+
+// overLeftBehind moves the hover from a removed element to its nearest
+// ancestor that is left, sends the over events there and returns it, or NoNode.
+func (p *Page) overLeftBehind() NodeID {
+	st := p.in()
+	button := st.removedOnRelease - 1
+	st.removedOnRelease = 0
+	to := NoNode
+	for _, n := range st.hoverChain {
+		if n != NodeDocument && p.rooted(n) {
+			to = n
+			break
+		}
+	}
+	st.hover, st.inPage = to, to != NoNode
+	st.hoverChain = p.ancestors(to)
+	if to != NoNode {
+		e := st.hoverEvent()
+		e.related = to
+		// The pointer event carries the button of the release (observed in
+		// Chrome).
+		e.button = button
+		for _, typ := range [2]string{"pointerover", "mouseover"} {
+			p.fireMouse(typ, to, e, true, true)
+		}
+	}
+	return to
 }
 
 // hostTop and hostBottom are the top of the first line and the bottom of the

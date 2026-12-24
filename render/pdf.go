@@ -77,6 +77,9 @@ type OutlineOptions struct {
 // in memory and written once at the end, so nothing is written when the
 // document is refused, but a failure while writing to w may leave a partial
 // file; [PDFBytes] returns the whole file or none.
+//
+// The default page limit is high, so a caller printing HTML it does not
+// control should set po.File.MaxPages.
 func PDF(w io.Writer, html, css string, o Options, po PDFOptions) (pdf.Result, error) {
 	return PDFContext(context.Background(), w, html, css, o, po)
 }

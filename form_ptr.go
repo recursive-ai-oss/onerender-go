@@ -65,155 +65,6 @@ func (p *Page) FocusVisible(id NodeID) bool {
 	return c.isTextEditable() || c.dt != nil || c.kind == ckSelectList
 }
 
-// Activate does what element.click() does: it dispatches a click with no
-// pointer events and runs the element's activation behaviour.
-func (p *Page) Activate(id NodeID) {
-	p.refreshControls()
-	if !p.tree.valid(id) {
-		return
-	}
-	ctl := p.controlOf(id)
-	if c := p.control(ctl); c != nil && p.Disabled(ctl) {
-		return
-	}
-	pre := p.preActivate(ctl)
-	ok := p.dispatchTrusted(id, "click", true, true, func(e *Event) {
-		e.Trusted = false
-		if from := p.clickFrom; from != nil {
-			// a click a label forwards keeps the position and modifiers of the
-			// click that caused it
-			e.ClientX, e.ClientY = math.Trunc(from.in.X), math.Trunc(from.in.Y)
-			e.PageX, e.PageY = e.ClientX+p.scrollX, e.ClientY+p.scrollY
-			e.Modifiers = from.in.Modifiers
-			e.Detail = from.detail
-		}
-	})
-	p.postActivate(ctl, pre, ok)
-	if ok {
-		p.clickDefault(id, false)
-	}
-}
-
-type activation struct {
-	checked, indet bool
-	group          []NodeID
-	prev           []bool
-	kind           ctlKind
-}
-
-// preActivate runs the legacy-pre-activation behaviour: a checkbox or radio
-// button changes before click listeners run and is put back when one
-// cancels the click (HTML Standard section 4.10.5.1.15).
-func (p *Page) preActivate(id NodeID) *activation {
-	c := p.control(id)
-	if c == nil || (c.kind != ckCheckbox && c.kind != ckRadio) {
-		return nil
-	}
-	a := &activation{checked: c.checked, indet: c.indet, kind: c.kind}
-	switch c.kind {
-	case ckCheckbox:
-		c.checked = !c.checked
-		c.indet = false
-		c.indetDirty = true
-		c.checkedDirty = true
-	case ckRadio:
-		a.group = p.radioGroup(id)
-		for _, m := range a.group {
-			a.prev = append(a.prev, p.control(m).checked)
-		}
-		for _, m := range a.group {
-			mc := p.control(m)
-			mc.checked = m == id
-			mc.checkedDirty = true
-		}
-	}
-	return a
-}
-
-func (p *Page) postActivate(id NodeID, a *activation, ok bool) {
-	if a == nil {
-		return
-	}
-	c := p.control(id)
-	if !ok {
-		c.checked, c.indet = a.checked, a.indet
-		for i, m := range a.group {
-			p.control(m).checked = a.prev[i]
-		}
-	} else {
-		changed := a.kind == ckCheckbox || !a.checked
-		if changed {
-			p.dispatchTrusted(id, "input", true, false, nil)
-			p.dispatchTrusted(id, "change", true, false, nil)
-		}
-	}
-	for _, m := range append([]NodeID{id}, a.group...) {
-		if mc := p.control(m); mc != nil {
-			p.noteValueState(m, mc)
-		}
-	}
-	p.restyleInteraction()
-}
-
-// clickDefault runs what a click does to the element it reached.
-func (p *Page) clickDefault(target NodeID, fromPointer bool) {
-	t := p.tree
-	if p.isScrollPseudo(target) {
-		p.scrollPseudoActivate(target)
-		return
-	}
-	if d := p.summaryActivation(target); d != NoNode {
-		p.toggleDetails(d)
-		return
-	}
-	ctl := p.controlOf(target)
-	c := p.control(ctl)
-	if fromPointer && c != nil {
-		switch c.kind {
-		case ckCheckbox, ckRadio:
-			pre := p.preActivate(ctl)
-			// the click already ran; apply the activation after it, as the
-			// listeners could not see the change (pointer clicks run
-			// pre-activation before dispatch in browsers, so this path is
-			// only taken for synthesized ordering)
-			p.postActivate(ctl, pre, true)
-			return
-		}
-	}
-	if c != nil {
-		switch c.kind {
-		case ckButton, ckInputButton:
-			p.buttonActivation(ctl, c)
-			return
-		case ckFile:
-			p.chooseFiles(ctl, c)
-			return
-		case ckColor:
-			if !fromPointer && p.in().open != ctl {
-				p.openPopup(ctl, c)
-			}
-			return
-		}
-	}
-	// a label forwards the click to its control, unless interactive content
-	// stands between the target and the label: that click is its own (HTML
-	// Standard sections 4.10.4 and 3.2.5.2.7).
-	for a := target; a != NoNode && t.valid(a); a = t.nodes[a].parent {
-		if t.nodes[a].tag == "label" {
-			if lc := p.labelControl(a); lc != NoNode && lc != ctl && !isAncestorOrSelf(t, lc, target) {
-				if p.Focusable(lc) {
-					p.Focus(lc, FocusOptions{FromPointer: fromPointer})
-				}
-				p.Activate(lc)
-			}
-			return
-		}
-		if p.interactiveContent(a) {
-			return
-		}
-	}
-}
-
 // interactiveContent reports whether an element is interactive content (HTML
 // Standard section 3.2.5.2.7).
 func (p *Page) interactiveContent(id NodeID) bool {
@@ -278,20 +129,44 @@ func (p *Page) labelControl(label NodeID) NodeID {
 	return NoNode
 }
 
-func (p *Page) buttonActivation(id NodeID, c *ctl) {
-	typ := "submit"
-	if c.kind == ckButton {
-		if v, ok := p.tree.Attr(id, "type"); ok {
-			switch asciiLower(trimHTMLSpace(v)) {
-			case "button":
-				typ = "button"
-			case "reset":
-				typ = "reset"
-			}
-		}
-	} else {
-		typ = c.typ
+// buttonType is what a button does in a form: "submit", "reset" or "button".
+// An image button submits.
+func (p *Page) buttonType(id NodeID, c *ctl) string {
+	switch c.kind {
+	case ckImage:
+		return "submit"
+	case ckInputButton:
+		return c.typ
 	}
+	if v, ok := p.tree.Attr(id, "type"); ok {
+		switch asciiLower(trimHTMLSpace(v)) {
+		case "button":
+			return "button"
+		case "reset":
+			return "reset"
+		}
+	}
+	return "submit"
+}
+
+// isSubmitButton reports whether an element submits its form (HTML Standard
+// section 4.10.2). A button element with a command and no type does not
+// (observed in browsers).
+func (p *Page) isSubmitButton(id NodeID) bool {
+	c := p.control(id)
+	if c == nil || c.kind != ckButton && c.kind != ckInputButton && c.kind != ckImage || p.buttonType(id, c) != "submit" {
+		return false
+	}
+	return c.kind != ckButton || !p.hasAttr(id, "command") && !p.isCommandButton(id)
+}
+
+// buttonActivation is what a click does to a button, read from the element as
+// the click listeners left it: a disabled button does nothing.
+func (p *Page) buttonActivation(id NodeID, c *ctl, ev *Event) {
+	if p.Disabled(id) {
+		return
+	}
+	typ := p.buttonType(id, c)
 	form := p.formOwner(id)
 	if form == NoNode || typ == "button" {
 		if p.isCommandButton(id) {
@@ -301,50 +176,96 @@ func (p *Page) buttonActivation(id NodeID, c *ctl) {
 		p.popoverInvoke(id)
 		return
 	}
-	if typ == "submit" && c.kind == ckButton {
-		if _, ok := p.tree.Attr(id, "command"); ok || p.isCommandButton(id) {
-			// A submit button in a form with command or commandfor neither
-			// submits nor runs a command (observed in browsers).
-			return
-		}
+	if typ == "submit" && !p.isSubmitButton(id) {
+		// A submit button in a form with command or commandfor neither
+		// submits nor runs a command (observed in browsers).
+		return
 	}
 	switch typ {
 	case "submit":
-		p.markFormInteracted(form)
-		if !p.tree.attrBool(form, "novalidate") && !p.tree.attrBool(id, "formnovalidate") {
-			bad := false
-			for i := 1; i < len(p.tree.nodes); i++ {
-				n := NodeID(i)
-				if p.tree.nodes[n].removed || p.control(n) == nil || p.formOwner(n) != form {
-					continue
-				}
-				if v, _ := p.Validity(n); !v {
-					bad = true
-					p.dispatchTrusted(n, "invalid", false, true, nil)
-				}
-			}
-			if bad {
-				// interactive validation focuses the first field that failed
-				// (HTML Standard section 4.10.21.3.2)
-				for i := 1; i < len(p.tree.nodes); i++ {
-					n := NodeID(i)
-					if p.tree.nodes[n].removed || p.control(n) == nil || p.formOwner(n) != form {
-						continue
-					}
-					if v, _ := p.Validity(n); !v {
-						p.showValidationBubble(n)
-						break
-					}
-				}
-				return
+		if c.kind == ckImage {
+			// The selected coordinate (HTML Standard section 4.10.5.1.19): where
+			// a pointer clicked the image, and 0,0 for a click without one.
+			c.imageX, c.imageY = 0, 0
+			if r, ok := p.BoundingClientRect(id); ok && ev.fromPointer {
+				// Browsers measure from the padding edge and round, so a click
+				// on the border gives a negative coordinate.
+				r = p.paddingBox(id, r)
+				c.imageX, c.imageY = imageCoordinate(ev.ptrX-r.X), imageCoordinate(ev.ptrY-r.Y)
 			}
 		}
-		p.submitForm(form, id)
+		p.requestSubmit(form, id)
 	case "reset":
 		if p.dispatchTrusted(form, "reset", true, true, nil) {
+			p.syncAfterListeners()
 			p.resetForm(form)
 		}
 	}
+}
+
+// imageCoordinate is a distance in px as an image button submits it: the
+// nearest integer, within a range every platform's int holds, 0 for a distance
+// that is not a number.
+func imageCoordinate(v float64) int {
+	if math.IsNaN(v) {
+		return 0
+	}
+	return int(math.Round(min(max(v, -1<<30), 1<<30)))
+}
+
+// requestSubmit validates a form and submits it, submitter being the button
+// used or NoNode. A form outside the document, or one whose submission is
+// already firing events, does nothing (HTML Standard section 4.10.21.3).
+func (p *Page) requestSubmit(form, submitter NodeID) {
+	if !p.tree.attached(form) || slices.Contains(p.submitting, form) {
+		return
+	}
+	n := len(p.submitting)
+	p.submitting = append(p.submitting, form)
+	defer func() { p.submitting = p.submitting[:n] }()
+	p.markFormInteracted(form)
+	if !p.tree.attrBool(form, "novalidate") && (submitter == NoNode || !p.tree.attrBool(submitter, "formnovalidate")) {
+		var bad []NodeID
+		for _, f := range p.formControls(form) {
+			if v, _ := p.Validity(f); !v {
+				bad = append(bad, f)
+			}
+		}
+		if len(bad) > 0 {
+			for _, f := range bad {
+				p.dispatchTrusted(f, "invalid", false, true, nil)
+			}
+			p.syncAfterListeners()
+			// interactive validation focuses the first field that failed
+			// (HTML Standard section 4.10.21.3.2)
+			for _, f := range p.formControls(form) {
+				if v, _ := p.Validity(f); !v {
+					p.showValidationBubble(f)
+					break
+				}
+			}
+			return
+		}
+	}
+	p.submitForm(form, submitter)
+}
+
+// formControls returns the controls a form owns, in tree order.
+func (p *Page) formControls(form NodeID) []NodeID {
+	t := p.tree
+	var out []NodeID
+	stack := []NodeID{t.root}
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if p.control(n) != nil && !t.nodes[n].synth && p.formOwner(n) == form {
+			out = append(out, n)
+		}
+		for ch := t.nodes[n].last; ch != NoNode; ch = t.nodes[ch].prev {
+			stack = append(stack, ch)
+		}
+	}
+	return out
 }
 
 // resetForm restores the default state of a form's controls.
@@ -867,7 +788,15 @@ func (p *Page) controlKey(k KeyInput) bool {
 	st := p.in()
 	id := st.focus
 	c := p.control(id)
-	if c == nil || p.Disabled(id) {
+	if c == nil {
+		// Enter follows a focused link: it clicks it.
+		if k.Key == "Enter" && p.isLink(id) {
+			p.userActivate(id)
+			return true
+		}
+		return false
+	}
+	if p.Disabled(id) {
 		return false
 	}
 	switch c.kind {
@@ -894,14 +823,19 @@ func (p *Page) controlKey(k KeyInput) bool {
 		return p.colorKey(id, c, k)
 	case ckFile:
 		if k.Key == "Enter" {
-			p.Activate(id)
+			p.userActivate(id)
 		}
 		return k.Key == " " || k.Key == "Enter"
 	case ckCheckbox:
+		if k.Key == "Enter" {
+			p.implicitSubmit(id)
+		}
 		return k.Key == " "
 	case ckRadio:
 		var d int
 		switch k.Key {
+		case "Enter":
+			p.implicitSubmit(id)
 		case "ArrowDown", "ArrowRight":
 			d = 1
 		case "ArrowUp", "ArrowLeft":
@@ -915,7 +849,7 @@ func (p *Page) controlKey(k KeyInput) bool {
 						n := g[((i+d*j)%len(g)+len(g))%len(g)]
 						if !p.Disabled(n) && p.visibleBox(n) {
 							p.Focus(n, FocusOptions{FromKeyboard: true})
-							p.Activate(n)
+							p.userActivate(n)
 							return true
 						}
 					}
@@ -924,18 +858,27 @@ func (p *Page) controlKey(k KeyInput) bool {
 			return true
 		}
 		return k.Key == " "
-	case ckButton, ckInputButton:
+	case ckButton, ckInputButton, ckImage:
 		if k.Key == "Enter" {
-			p.Activate(id)
+			p.userActivate(id)
 		}
 		return k.Key == " " || k.Key == "Enter"
 	case ckRange:
+		if k.Key == "Enter" {
+			p.implicitSubmit(id)
+			return true
+		}
 		p.rangeKey(id, c, k)
 		switch k.Key {
 		case "ArrowRight", "ArrowUp", "ArrowLeft", "ArrowDown", "PageUp", "PageDown", "Home", "End":
 			return true
 		}
 	case ckSelectMenu, ckSelectList:
+		// a list box submits the form on Enter; a drop-down keeps the key
+		if k.Key == "Enter" && c.kind == ckSelectList {
+			p.implicitSubmit(id)
+			return true
+		}
 		p.selectKey(id, c, k.Key, k.Modifiers)
 		switch k.Key {
 		case "ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown", " ":
@@ -943,6 +886,12 @@ func (p *Page) controlKey(k KeyInput) bool {
 		}
 	}
 	return false
+}
+
+// isLink reports whether an element is a hyperlink.
+func (p *Page) isLink(id NodeID) bool {
+	t := p.tree
+	return t.valid(id) && (t.nodes[id].tag == "a" || t.nodes[id].tag == "area") && attrHas(t, id, "href")
 }
 
 func (p *Page) rangeKey(id NodeID, c *ctl, k KeyInput) {

@@ -326,7 +326,7 @@ func (pg *paginator) absPieces(boxes []absBox, ap *absPlacement, shX float64) []
 				p.padT = 0
 			}
 			p.contH = math.Max(0, p.H-p.padT)
-			p.Children, _ = sliceChildrenGrow(a, 0, cut.Start, cut.End, cut.Start+math.Max(h, 1), maxDepth, 0, FragmentPages, nil, sliceEnv{in: cut.Carry, out: cut.CarryOut})
+			p.Children, _ = sliceChildrenGrow(a, 0, cut.Start, cut.End, cut.Start+math.Max(h, 1), maxDepth, 0, FragmentPages, nil, sliceEnv{page: math.Max(h, 1), in: cut.Carry, out: cut.CarryOut})
 			for _, k := range p.Children {
 				k.parent = p
 			}
