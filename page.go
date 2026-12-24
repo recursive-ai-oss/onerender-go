@@ -237,8 +237,12 @@ type Page struct {
 	vpDep, vpStale bool
 	// invDep says some declaration may be invalid at computed-value time.
 	invDep bool
-	// pseudoRules says an author rule styles a pseudo-element.
-	pseudoRules bool
+	// pseudoRules says an author rule styles a pseudo-element, and
+	// pseudoOwnRules one that can change an element's own style.
+	pseudoRules    bool
+	markerStyles   map[markerKey]markerDerived
+	plainMarkers   map[*Style]*Style // ::marker styles no rule made
+	pseudoOwnRules bool
 	// scrollButtonRules says a rule may style a ::scroll-button().
 	scrollButtonRules bool
 	// userFrom is where the options the caller gave start in styleOpts.
@@ -611,6 +615,8 @@ func (p *Page) layoutPass(ctx context.Context) error {
 		return nil
 	}
 	p.layouts++
+	// Marker styles read font metrics, which may have changed since.
+	clear(p.markerStyles)
 	p.fpool.passStart = p.fpool.made
 	// An edit that only changed the text of text nodes cannot change what
 	// controls or generated content are made of, unless a control reads its

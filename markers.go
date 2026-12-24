@@ -11,6 +11,31 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 	if !ist.isListItem() {
 		return nil, false, false
 	}
+	// The items of a list mostly share both styles, and a style is a few
+	// kilobytes: one marker style serves them all.
+	key := markerKey{mn.style, ist}
+	if d, hit := p.markerStyles[key]; hit {
+		return d.style, d.outside, true
+	}
+	ms, outside = p.deriveMarkerStyle(ist, mn)
+	if p.markerStyles == nil {
+		p.markerStyles = map[markerKey]markerDerived{}
+	}
+	if len(p.markerStyles) < pseudoShareMax {
+		p.markerStyles[key] = markerDerived{ms, outside}
+	}
+	return ms, outside, true
+}
+
+// markerKey names a marker style by the two styles it derives from.
+type markerKey struct{ marker, item *Style }
+
+type markerDerived struct {
+	style   *Style
+	outside bool
+}
+
+func (p *Page) deriveMarkerStyle(ist *Style, mn *node) (ms *Style, outside bool) {
 	c := *mn.style
 	ms = &c
 	// text-indent neither applies to ::marker nor inherits into it (CSS Lists
@@ -39,7 +64,7 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 	// one (CSS Lists 3 section 3.1: the image replaces the counter style).
 	if content == "none" || (content == "normal" || content == "") && !isImg && (typ == "none" || typ == "\"\"" || typ == "''") {
 		ms.Display = DisplayNone
-		return ms, false, true
+		return ms, false
 	}
 	if isImg && (content == "normal" || content == "") {
 		// As observed in browsers, an image marker keeps 7 px between the
@@ -48,9 +73,9 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 		if outside {
 			ms.Display = DisplayBlock
 			ms.Position, ms.Float = PositionStatic, FloatNone
-			return ms, true, true
+			return ms, true
 		}
-		return ms, false, true
+		return ms, false
 	}
 	symbol := (content == "normal" || content == "") && isSymbolStyle(typ)
 	if symbol {
@@ -75,7 +100,7 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 		ms.BoxSizing = BoxSizingContent
 		if !outside {
 			ms.Display = DisplayInlineBlock
-			return ms, false, true
+			return ms, false
 		}
 	}
 	if outside {
@@ -86,9 +111,9 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 			ms.Flex.JustifyContent = parseAlignment("flex-end")
 		}
 		ms.Position, ms.Float = PositionStatic, FloatNone
-		return ms, true, true
+		return ms, true
 	}
-	return ms, false, true
+	return ms, false
 }
 
 // symbolShapeSize is the width of a disc, circle or square marker for a font

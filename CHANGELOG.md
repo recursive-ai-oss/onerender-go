@@ -2,6 +2,14 @@
 
 All notable changes to this module are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the module follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+- A document with more elements and text nodes than `Limits.MaxTreeNodes` (2,000,000) is no longer loaded: `Page.LoadDocument`, `LoadDocumentContext` and `Update` return an error matching `ErrLimit` and note a `limit-exceeded` diagnostic, before anything is styled. Until now such a page was cut off at layout after gigabytes of memory had been spent.
+
+### Fixed
+- Long lists and long runs of generated content take far less memory and time: elements alike share their styles also in documents with `::before`, `::after` or `::marker` rules, and list items share their marker styles. 100,000 counted items go from about 3.4 GB and 20 s to 1.2 GB and 5 s (indicative).
+
 ## 1.6.0 - 2026-12-24
 
 ### Added
