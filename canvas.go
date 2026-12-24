@@ -25,6 +25,34 @@ func (p *Page) SetCanvasImage(id NodeID, info ImageInfo) bool {
 	if !p.isCanvas(id) {
 		return false
 	}
+	return p.setBitmap(id, info)
+}
+
+// SetVideoFrame gives a video element the picture it shows, for a host that
+// decodes the video itself and has no [MediaHost]: it is drawn in place of the
+// poster, object-fit and object-position apply to it, and its size is the
+// video's natural size. info is read as [Page.SetCanvasImage] reads it. To
+// show the next frame call it again; a frame of the same size repaints only
+// the element, with no layout. A host that changes the pixels in place calls
+// it again too.
+//
+// It returns false, changing nothing, for a node that is not a video element,
+// for an info with no usable size and when the page holds as many images as it
+// can.
+func (p *Page) SetVideoFrame(id NodeID, info ImageInfo) bool {
+	if !p.isVideo(id) {
+		return false
+	}
+	return p.setBitmap(id, info)
+}
+
+func (p *Page) isVideo(id NodeID) bool {
+	t := p.tree
+	return t != nil && t.valid(id) && t.nodes[id].kind == NodeElement && t.nodes[id].tag == "video"
+}
+
+// setBitmap stores the picture a host gives an element.
+func (p *Page) setBitmap(id NodeID, info ImageInfo) bool {
 	hi, ok := checkImageInfo(info)
 	if !ok {
 		return false

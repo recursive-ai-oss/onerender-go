@@ -4,7 +4,20 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+### Added
+- `Page.ResourceChanged`: the host answers an address with something else, and the page reads it again and repaints what shows it.
+- `Page.RegisterProperties`: registers custom properties for the loaded document, as `CSS.registerProperty` does.
+- `Page.SetVideoFrame`: the current frame of a video, for a host that decodes it without a `MediaHost`.
+- `Options.HostRunsInvokers`: the host runs `popovertarget` and `commandfor` buttons itself.
+- `Page.SetScripting` changes `Options.Scripting` on a loaded page.
+- `Page.SetSelectionRangeWith` and `SelectionRangeOptions`: a selection set without a `select` event.
+- `ScrollIntoViewOptions.OnlyIfNeeded`, as `scrollIntoViewIfNeeded` scrolls.
+
+### Changed
+- With `Options.Scripting` set, `noscript` elements are not rendered, and the one-call functions of `render` and nested documents parse with scripting on.
+
 ### Fixed
+- A press outside a frame that holds focus moves focus back after `pointerdown` and `mousedown`, not before, and not at all when `mousedown` is canceled.
 - A click on a `summary` whose listeners remove it, move it out of its `details` or put another summary before it no longer opens or closes that `details` element: whether it is still the summary is asked after the listeners have run.
 
 ## 1.6.0 - 2026-12-24
