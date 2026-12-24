@@ -145,3 +145,27 @@ func TestTwoFingerTapDoesNotClick(t *testing.T) {
 		}
 	}
 }
+
+// A held finger activates no control, and a tap activates one exactly once.
+func TestLongPressDoesNotActivate(t *testing.T) {
+	const html = `<style>body{margin:0}*{display:block;margin:0;padding:0;width:200px;height:40px}head,style{display:none}input{appearance:auto;width:40px}</style>
+<button id=b>b</button><a id=a href="#x">link</a><input id=c type=checkbox><label id=l for=c>label</label>`
+	for i, id := range []string{"b", "a", "c", "l"} {
+		p := newTestPage(t, html, 400, 400)
+		clicks := 0
+		p.AddEventListener(byID(t, p, id), "click", func(*Event) { clicks++ }, ListenerOptions{})
+		y := float64(i*40 + 10)
+		finger(p, TouchStart, 1, 10, y)
+		p.Advance(600)
+		finger(p, TouchEnd, 1, 10, y)
+		checked := func() bool { st, _ := p.State(byID(t, p, "c")); return st.Checked }
+		if clicks != 0 || checked() {
+			t.Errorf("%s held: %d clicks, checked %v", id, clicks, checked())
+		}
+		finger(p, TouchStart, 2, 10, y)
+		finger(p, TouchEnd, 2, 10, y)
+		if want := id == "c" || id == "l"; clicks != 1 || checked() != want {
+			t.Errorf("%s tapped: %d clicks, checked %v", id, clicks, checked())
+		}
+	}
+}
