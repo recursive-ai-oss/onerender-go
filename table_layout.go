@@ -628,7 +628,10 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		if m.rows[r].collapsed {
 			continue
 		}
-		var below float64
+		// How far the cells aligned on the baseline reach below it. It is
+		// negative when content overflows a cell that is shorter than its own
+		// baseline, and then the row is not made taller for it.
+		below := math.Inf(-1)
 		var other float64
 		for _, ci := range m.rows[r].cells {
 			cl := &m.cells[ci]
@@ -641,7 +644,10 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				other = math.Max(other, cl.h)
 			}
 		}
-		h := math.Max(rowBase[r]+below, other)
+		h := other
+		if !math.IsInf(below, -1) {
+			h = math.Max(h, rowBase[r]+below)
+		}
 		if m.rows[r].zero {
 			h = 0
 		}
