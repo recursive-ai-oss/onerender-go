@@ -128,7 +128,15 @@ type Options struct {
 	// attributes say otherwise). The default, off, renders the canvas's
 	// fallback content in its place, as a browser with scripting disabled
 	// does (HTML Standard section 15.4.1).
+	// With it set, noscript elements are not rendered. The scripting media
+	// feature follows the document: parse it with onehtml.WithScripting(true)
+	// for (scripting: enabled) to match. [Page.SetScripting] changes the option
+	// on a loaded page.
 	Scripting bool
+	// HostRunsInvokers says the host runs the activation behaviour of buttons
+	// with popovertarget or commandfor itself: a click on one dispatches its
+	// events as usual, and the page shows, hides and commands nothing.
+	HostRunsInvokers bool
 }
 
 // Resolver returns the bytes a url names: an image, a style sheet or a web

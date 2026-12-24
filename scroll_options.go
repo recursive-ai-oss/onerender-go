@@ -66,6 +66,10 @@ type ScrollIntoViewOptions struct {
 	// considered: block is vertical, inline horizontal.
 	Block, Inline ScrollAlign
 	Container     ScrollContainer
+	// OnlyIfNeeded leaves an element that is already wholly in sight where it
+	// is, in each scrollport on its own, as scrollIntoViewIfNeeded does; Block
+	// and Inline say where an element out of sight goes.
+	OnlyIfNeeded bool
 }
 
 // smoothScroll is a scroll animation of one scroller.
@@ -163,8 +167,13 @@ func (p *Page) ScrollIntoViewWith(id NodeID, o ScrollIntoViewOptions) {
 		ox, oy := p.scrollOf(n, sd)
 		top, bottom := er.Y-shiftY-mt, er.Y-shiftY+er.H+mb
 		left, right := er.X-shiftX-ml, er.X-shiftX+er.W+mr
-		ny := oy + alignDelta(o.Block, ScrollAlignStart, top, bottom, port.Y+pt, port.Y+port.H-pb)
-		nx := ox + alignDelta(o.Inline, ScrollAlignNearest, left, right, port.X+pl, port.X+port.W-pr)
+		ny, nx := oy, ox
+		if !o.OnlyIfNeeded || top < port.Y+pt || bottom > port.Y+port.H-pb {
+			ny += alignDelta(o.Block, ScrollAlignStart, top, bottom, port.Y+pt, port.Y+port.H-pb)
+		}
+		if !o.OnlyIfNeeded || left < port.X+pl || right > port.X+port.W-pr {
+			nx += alignDelta(o.Inline, ScrollAlignNearest, left, right, port.X+pl, port.X+port.W-pr)
+		}
 		nx, ny = sd.clampX(nx), sd.clampY(ny)
 		plans = append(plans, plan{n, nx, ny, p.wantsSmooth(n, o.Behavior)})
 		shiftX += nx - ox

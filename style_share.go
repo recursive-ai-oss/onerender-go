@@ -49,6 +49,11 @@ func (p *Page) elementStyle(n onehtml.Node, cs *onehtml.ComputedStyle) *Style {
 	}
 	p.resolveMotionURL(st)
 	p.plaintextEditableStyle(n, cs, st)
+	// HTML Standard section 15.3.1: a host that runs scripts never renders
+	// noscript, whatever the style sheets say.
+	if p.opts.Scripting && n.Name() == "noscript" {
+		st.Display = DisplayNone
+	}
 	if cs == nil || p.styles == nil {
 		return st
 	}

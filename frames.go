@@ -413,7 +413,7 @@ func metaColorScheme(st *Style, root onehtml.Node) {
 
 // newFramePage makes the page of a nested document and loads its source.
 func (p *Page) newFramePage(reg *frameReg, html, addr string, w, h float64, dark, noScroll bool, zoom float64) *Page {
-	doc, err := onehtml.ParseBytes([]byte(html), onehtml.WithEncoding("utf-8"))
+	doc, err := onehtml.ParseBytes([]byte(html), onehtml.WithEncoding("utf-8"), onehtml.WithScripting(p.opts.Scripting))
 	if err != nil {
 		return nil
 	}

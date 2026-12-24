@@ -361,6 +361,9 @@ func (p *Page) popoverTarget(id NodeID) NodeID {
 // popoverInvoke runs the activation of a button with popovertarget: the
 // popovertargetaction attribute says show, hide or toggle (the default).
 func (p *Page) popoverInvoke(id NodeID) {
+	if p.opts.HostRunsInvokers {
+		return
+	}
 	target := p.popoverTarget(id)
 	if target == NoNode {
 		return
