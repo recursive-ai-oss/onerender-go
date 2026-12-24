@@ -794,6 +794,9 @@ type Style struct {
 	BreakBefore, BreakAfter, BreakInside BreakValue
 	Orphans, Widows                      int
 	BoxDecorationClone                   bool
+	// breakInsideSet says a declaration gave break-inside its value, which a
+	// thead or tfoot that asks for auto needs told from the default.
+	breakInsideSet bool
 
 	// Generated content and lists (CSS Generated Content 3, CSS Lists 3):
 	// the computed text of quotes, counter-reset, counter-increment and

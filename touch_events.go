@@ -98,6 +98,7 @@ type touchGesture struct {
 	sentMove       bool // a touchmove has been delivered
 	none           bool // touch-action: none applies
 	blocked        bool // touchstart was canceled: no panning and no tap
+	multi          bool // a second finger came down: no tap and no long press
 	allowed        int  // the pan directions touch-action allows
 	lastX, lastY   float64
 	dx, dy         float64 // the last move
@@ -312,12 +313,15 @@ func (p *Page) touchPress(pt TouchPoint) {
 		p.captureImplicit(c.ptr, t)
 		// a second finger ends any pan the first began
 		st.gesture.decided, st.gesture.scrolling = true, false
+		st.gesture.multi = true
+		p.longPressDrop()
 	}
 	st.contacts = append(st.contacts, c)
 	cur := contactTouch(p, &c)
 	prevented := !p.fireTouch("touchstart", t, []Touch{cur}, false)
 	if prevented && c.primary {
 		st.gesture.blocked = true
+		p.longPressDrop()
 	}
 }
 
@@ -606,15 +610,23 @@ func (p *Page) touchLift(id int) {
 	// uncancelable one when it listens for touchstart, or when
 	// touch-action: none had its touchmoves delivered (observed in browsers).
 	cancelable := !g.scrolling && (p.events().blockingTouch || !(g.none && g.sentMove) && !p.listensOnPath("touchstart", c.target))
+	// Nor is that of the first finger while another is still down (observed in
+	// browsers).
+	if c.primary && len(st.contacts) > 0 {
+		cancelable = false
+	}
 	if !cancelable {
 		cancelable = p.hasBlockingListener("touchend", p.eventPath(c.target))
 	}
 	allowed := p.fireTouch("touchend", c.target, changed, cancelable)
+	if c.primary && allowed && !g.multi {
+		p.longPressLift()
+	}
 	if c.primary {
 		// A canceled touchstart or touchend leaves a tap without its mouse
 		// events, and so without focus, activation and click (Touch Events,
 		// "Interaction with Mouse Events").
-		if allowed && !g.blocked && st.pendingTap != nil {
+		if allowed && !g.blocked && !g.multi && st.pendingTap != nil {
 			p.flushTap()
 		} else {
 			st.pendingTap = nil
