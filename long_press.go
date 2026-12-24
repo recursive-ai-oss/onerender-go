@@ -7,26 +7,22 @@ import "math"
 // the SetTime or Advance call that reaches that time (Pointer Events 3 leaves
 // the gesture to the user agent).
 
-// What browsers decide about a long press is here.
+// What browsers do at a long press is here.
 const (
 	// longPressDelay is how long, in ms of host time, a finger is held
-	// before the press is a long one, unless [InputOptions] says otherwise.
-	longPressDelay = 500.0
-	// The button and buttons of the contextmenu event of a long press.
-	longPressButton  = 0
-	longPressButtons = 0
+	// before the press is a long one, unless [InputOptions] says otherwise
+	// (observed in browsers).
+	longPressDelay = 680.0
 	// longPressClickCount is what the press selects, as a press of that
 	// click count does: 2 is the word under the finger.
 	longPressClickCount = 2
-	// longPressLiftTaps says whether lifting after a long press still makes
-	// the mouse events and the click of a tap.
-	longPressLiftTaps = false
 )
 
 // longPress is the long press a finger that is down may become.
 type longPress struct {
 	armed bool    // the finger is down and the press has not happened
 	fired bool    // the press happened; its lift is not a tap
+	menu  bool    // the press picked something up to drag: the menu comes at the lift
 	at    float64 // the host time the press is due
 }
 
@@ -59,14 +55,27 @@ func (p *Page) NextLongPressTime(now float64) float64 {
 	return math.Max(in.press.at, now)
 }
 
-// longPressAdvance makes the long press that is due: contextmenu at what is
-// under the finger, then, unless a listener canceled it, the default action.
+// longPressAdvance makes the long press that is due. What it does depends on
+// what is under the finger (observed in browsers):
+//
+//   - Something that can be dragged (a link, an image, an element with
+//     draggable set, selected text) is picked up: dragstart, then
+//     pointercancel, and the context menu when the finger lifts.
+//   - Anything else takes the default action of a press there, selecting the
+//     word in text, and then gets contextmenu. Canceling contextmenu undoes
+//     neither.
+//
+// A finger cannot carry what it picked up to a drop: a finger that then moves
+// drags nothing.
 func (p *Page) longPressAdvance() {
 	st := p.in()
 	if !st.longPressPending() || st.now < st.press.at {
 		return
 	}
 	st.press.armed, st.press.fired = false, true
+	// A tap that follows is a first click.
+	st.clicks = 0
+	st.pressSelections++
 	p.Layout()
 	x, y := st.touchStartX, st.touchStartY
 	t := p.hitElement(x, y)
@@ -74,24 +83,108 @@ func (p *Page) longPressAdvance() {
 		return
 	}
 	in := PointerInput{X: x, Y: y, PointerType: PointerTouch}
-	e := ptrEvent{in: in, button: longPressButton, buttons: longPressButtons, pointer: st.touchPtr}
-	if !p.fireMouse("contextmenu", t, e, true, true) || !p.tree.valid(t) {
+	if p.longPressDrag(t, in) {
+		return
+	}
+	if !p.tree.valid(t) {
 		return
 	}
 	p.longPressDefault(t, in)
+	if p.tree.valid(t) {
+		p.longPressMenu(t, in)
+	}
+	p.restyleInteraction()
 }
 
-// longPressDefault selects the word under the finger in page text, a text
-// field or an editing host, giving a field or host the focus. Other controls
-// do nothing: a held finger must not move a slider or open a list.
-func (p *Page) longPressDefault(t NodeID, in PointerInput) {
+// longPressDrag picks up what is under the finger, if it can be dragged, and
+// reports whether it did.
+func (p *Page) longPressDrag(t NodeID, in PointerInput) bool {
 	st := p.in()
-	if c := p.control(p.controlOf(t)); c != nil && (c.kind != ckText && c.kind != ckTextarea || c.dt != nil) {
+	p.dragCandidateAt(t, in)
+	c := st.dragCand
+	st.dragCand = dragCandidate{}
+	dt := p.NewDataTransfer()
+	src, text := c.el, (*dragText)(nil)
+	if !c.set || !p.saysDraggable(c.el) {
+		// selected text wins over a link
+		if ctl, ok := p.selectedTextAt(t, in.X, in.Y); ok && !p.isPassword(ctl) {
+			if s, d, ok := p.dragTextSource(ctl); ok {
+				src, text, dt = t, s, d
+				c.set = true
+			}
+		}
+	}
+	if !c.set || !p.tree.valid(src) {
+		return false
+	}
+	xd := &extDrag{data: dt, target: NoNode, entered: NoNode, op: "none", internal: true, src: src, text: text}
+	if !p.fireSourceDrag("dragstart", src, xd, in, true) {
+		return false
+	}
+	// The finger now holds what it picked up and pans nothing.
+	p.cancelPanPointer()
+	st.gesture.decided, st.gesture.scrolling = true, false
+	st.press.menu = true
+	return true
+}
+
+// longPressMenu makes the events of a context menu asked for by a finger: the
+// mouse arrives where it was, then contextmenu.
+func (p *Page) longPressMenu(t NodeID, in PointerInput) {
+	st := p.in()
+	e := ptrEvent{in: in, button: -1, pointer: MousePointerID}
+	e.in.PointerType = PointerMouse
+	old := st.hover
+	st.hover, st.hoverChain = t, p.ancestors(t)
+	p.crossing(old, t, e, 2)
+	p.fireMouse("mousemove", t, e, true, true)
+	if !p.tree.valid(t) {
 		return
 	}
+	// A PointerEvent of the finger, with no button and not marked primary
+	// (observed in browsers).
+	p.dispatchTrusted(t, EventContextMenu, true, true, func(ev *Event) {
+		ev.ClientX, ev.ClientY = math.Trunc(in.X), math.Trunc(in.Y)
+		ev.PageX, ev.PageY = ev.ClientX+p.scrollX, ev.ClientY+p.scrollY
+		ev.RelatedTarget = NoNode
+		ev.Button, ev.PointerID, ev.PointerType = -1, st.touchPtr, PointerTouch.String()
+	})
+}
+
+// longPressLift is the lift of a finger that picked something up and never
+// let it go elsewhere: the focus moves there and the context menu opens.
+func (p *Page) longPressLift() {
+	st := p.in()
+	if !st.press.menu {
+		return
+	}
+	st.press.menu = false
+	in := PointerInput{X: st.touchStartX, Y: st.touchStartY, PointerType: PointerTouch}
+	if t := p.hitElement(in.X, in.Y); t != NoNode {
+		p.pressFocus(t, in)
+		if p.tree.valid(t) {
+			p.longPressMenu(t, in)
+		}
+	}
+}
+
+// longPressDefault does what a press does at what is under the finger, without
+// its mouse events: the focus moves there, and the word under the finger is
+// selected. No control is operated: a held finger must not move a slider or
+// open a list.
+func (p *Page) longPressDefault(t NodeID, in PointerInput) {
+	st := p.in()
 	in.ClickCount = longPressClickCount
-	p.pressDefault(t, in, longPressClickCount)
-	st.pressSelections++
+	ctl := p.controlOf(t)
+	switch c := p.control(ctl); {
+	case c == nil:
+		p.pressDefault(t, in, longPressClickCount)
+	case (c.kind == ckText || c.kind == ckTextarea) && c.dt == nil:
+		p.pressDefault(t, in, longPressClickCount)
+	case p.Disabled(ctl):
+	default:
+		p.pressFocus(t, in)
+	}
 	// The finger that moves on does not extend the selection.
 	st.drag = NoNode
 	if p.sel != nil {

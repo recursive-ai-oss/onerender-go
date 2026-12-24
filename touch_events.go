@@ -614,6 +614,9 @@ func (p *Page) touchLift(id int) {
 		cancelable = p.hasBlockingListener("touchend", p.eventPath(c.target))
 	}
 	allowed := p.fireTouch("touchend", c.target, changed, cancelable)
+	if c.primary && allowed && !g.multi {
+		p.longPressLift()
+	}
 	if c.primary {
 		// A canceled touchstart or touchend leaves a tap without its mouse
 		// events, and so without focus, activation and click (Touch Events,

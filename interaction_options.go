@@ -42,7 +42,7 @@ type InputOptions struct {
 	// drag starts and dragstart fires (default 4).
 	DragStartDistance float64
 	// LongPressDelay is how long in ms of host time a finger is held still
-	// before it is a long press (default 500), for hosts that follow an
+	// before it is a long press (default 680), for hosts that follow an
 	// accessibility setting. See [Page.NextLongPressTime].
 	LongPressDelay float64
 }
