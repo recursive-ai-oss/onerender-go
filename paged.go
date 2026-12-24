@@ -870,7 +870,7 @@ func (pg *paginator) run() {
 		}
 		fr = pg.collect(strip)
 	}
-	unaligned := 0
+	strip, fr = pg.unalignCut(strip, fr, pg.blockSize(pb.Area))
 	for {
 		h := pg.blockSize(pb.Area)
 		if len(pages) == 0 {
@@ -896,24 +896,6 @@ func (pg *paginator) run() {
 			}
 			strip = ns
 			pg.pushed = append(pg.pushed, limit)
-			fr = pg.collect(strip)
-			for _, y := range pg.pushed {
-				fr.addForced(y)
-			}
-			cut, next, done, cur2 = fr.nextCursor(start, h, len(pages) >= pg.opts.MaxPages-1, -1)
-		}
-		for !pg.stopped() && !done && unaligned < maxUnalignPasses && fr.cutsAligned(start, cut.End) {
-			ns := unalignCells(strip, start, cut.End, p.limits.MaxBoxDepth)
-			if ns == strip {
-				break
-			}
-			unaligned++
-			for i := range pages {
-				if pages[i].strip == strip {
-					pages[i].strip = ns
-				}
-			}
-			strip = ns
 			fr = pg.collect(strip)
 			for _, y := range pg.pushed {
 				fr.addForced(y)
@@ -968,6 +950,7 @@ func (pg *paginator) run() {
 			}
 			stripW = pg.inlineSize(pb.Area)
 			fr = pg.collect(strip)
+			strip, fr = pg.unalignCut(strip, fr, pg.blockSize(pb.Area))
 			pg.pushed = nil
 			next = pg.resolveAnchors(strip, anchors, next)
 			cursor = -1
@@ -1141,9 +1124,45 @@ func highestTop(strip *Fragment, maxDepth int) float64 {
 	return top
 }
 
-// maxUnalignPasses bounds how often one pagination finds its breaks again for
-// cells a page cuts; past it a cut cell keeps its alignment.
-const maxUnalignPasses = 256
+// maxUnalignPasses bounds how often the breaks of one strip are found again
+// for the cells they cut.
+const maxUnalignPasses = 3
+
+// unalignCut puts the content of every table cell the page breaks cut at the
+// cell's top, which is where browsers print it wherever vertical-align would
+// put it in one piece, and finds the breaks again in the content as it will
+// show. The breaks of all the pages are tried at once, taking each page to be
+// h tall, so that a long table costs no more passes than a short one.
+func (pg *paginator) unalignCut(strip *Fragment, fr *Fragmenter, h float64) (*Fragment, *Fragmenter) {
+	for pass := 0; pass < maxUnalignPasses && len(fr.aligned) > 0; pass++ {
+		var ys []float64
+		start, cursor := 0.0, -1
+		for n := 0; n < pg.opts.MaxPages && !pg.stopped(); n++ {
+			room := h
+			if n == 0 {
+				room -= strip.Y
+			}
+			cut, next, done, cur := fr.nextCursor(start, room, false, cursor)
+			if done {
+				break
+			}
+			if fr.cutsAligned(cut.End) {
+				ys = append(ys, cut.End)
+			}
+			start, cursor = next, cur
+		}
+		if len(ys) == 0 {
+			break
+		}
+		slices.Sort(ys)
+		ns := unalignCells(strip, 0, ys, pg.p.limits.MaxBoxDepth)
+		if ns == strip {
+			break
+		}
+		strip, fr = ns, pg.collect(ns)
+	}
+	return strip, fr
+}
 
 // contentRoom is the block size of page i for the strip it shows: the root's
 // offset comes out of the first one.

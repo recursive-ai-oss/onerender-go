@@ -1,6 +1,11 @@
 package onerender
 
-import "testing"
+import (
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+)
 
 // pageBoxes returns where the element with the given id is on the pages of
 // src, laid out on 300px by 300px pages.
@@ -41,5 +46,27 @@ func TestPagedClippingBoxes(t *testing.T) {
 	_, pd := pageBoxes(t, `<div id="box" style="contain:paint;height:60px"><div style="height:900px">w</div></div>`, "box")
 	if len(pd.Pages) != 1 {
 		t.Errorf("contain: paint: %d pages", len(pd.Pages))
+	}
+}
+
+// Every cell a long table is cut through shows its content from its top, not
+// only those of the first pages: the breaks are tried all at once.
+func TestPagedCutCellsOnEveryPage(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<table>`)
+	for i := range 40 {
+		fmt.Fprintf(&b, `<tr><td rowspan="5"><div id="c%d" style="height:20px">w</div></td><td><div style="height:70px"></div></td></tr>`, i)
+		b.WriteString(strings.Repeat(`<tr><td><div style="height:70px"></div></td></tr>`, 4))
+	}
+	b.WriteString(`</table>`)
+	for _, id := range []string{"c0", "c20", "c39"} {
+		at, pd := pageBoxes(t, b.String(), id)
+		// Centred, the content would be 165px below the top of its cell.
+		if len(at) != 1 {
+			t.Fatalf("%s: %+v", id, at)
+		}
+		if y := at[0].Box.Y; math.Mod(float64(at[0].Page)*300+y, 70) > 1 && y != 0 {
+			t.Errorf("%s on page %d of %d at %v, not at the top of its cell", id, at[0].Page, len(pd.Pages), y)
+		}
 	}
 }

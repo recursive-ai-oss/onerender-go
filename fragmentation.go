@@ -3801,32 +3801,33 @@ func subtreeReach(f *Fragment, maxDepth int) float64 {
 }
 
 // cutsAligned reports whether a cut at strip offset y falls inside a table
-// cell whose content vertical-align moved down and that starts at or below
-// from, where the page does: what an earlier page shows stays as it was.
-func (fr *Fragmenter) cutsAligned(from, y float64) bool {
+// cell whose content vertical-align moved down.
+func (fr *Fragmenter) cutsAligned(y float64) bool {
 	i := sort.Search(len(fr.aligned), func(i int) bool { return fr.aligned[i].top >= y-fragEps })
 	for i--; i >= 0 && fr.alignedReach[i] > y+fragEps; i-- {
-		if fr.aligned[i].bottom > y+fragEps && fr.aligned[i].top > from-fragEps {
+		if fr.aligned[i].bottom > y+fragEps {
 			return true
 		}
 	}
 	return false
 }
 
-// unalignCells returns strip with the content of the cells a cut at y falls
-// inside, among those starting at or below from, at their tops, which is where pages show the content of a cell they
-// cut, wherever vertical-align would put it in one piece (observed in
-// browsers). Breaks are then found in the content as it will show. Only what
+// unalignCells returns f, at strip offset top, with the content of the cells
+// under it that a cut of ys (in order) falls inside at their tops. Only what
 // changes is copied.
-func unalignCells(f *Fragment, from, y float64, maxDepth int) *Fragment {
+func unalignCells(f *Fragment, top float64, ys []float64, maxDepth int) *Fragment {
 	var kids []*Fragment
 	for i, c := range f.Children {
-		ct := y - c.Y
-		if maxDepth <= 0 || c.Kind != FragBox || ct <= fragEps || ct >= pageReach(c, maxDepth)-fragEps {
+		if maxDepth <= 0 || c.Kind != FragBox {
 			continue
 		}
-		n := unalignCells(c, from-c.Y, ct, maxDepth-1)
-		if dy := c.cd().alignDY; dy > 0 && ct < c.H-fragEps && c.Y > from-fragEps {
+		ct := top + c.Y
+		k := sort.SearchFloat64s(ys, ct+fragEps)
+		if k == len(ys) || ys[k] >= ct+pageReach(c, maxDepth)-fragEps {
+			continue
+		}
+		n := unalignCells(c, ct, ys, maxDepth-1)
+		if dy := c.cd().alignDY; dy > 0 && ys[k] < ct+c.H-fragEps {
 			if n == c {
 				n = cellCopy(c)
 			}
