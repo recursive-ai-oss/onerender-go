@@ -1047,7 +1047,7 @@ func (pg *paginator) run() {
 			if i == 0 {
 				// Nothing comes before the first page: what a negative margin
 				// pulls above its top is still part of it.
-				if top := highestTop(pc.strip, p.limits.MaxBoxDepth); top < lo {
+				if top := highestTop(pc.strip, p.limits.MaxBoxDepth, pg.forcedOf[pc.strip]); top < lo {
 					lo, in = top, top
 				}
 			}
@@ -1099,8 +1099,13 @@ func (pg *paginator) run() {
 }
 
 // highestTop is the offset in strip of the highest box or line under it, or 0
-// when none is above its top.
-func highestTop(strip *Fragment, maxDepth int) float64 {
+// when none is above its top. A box that a forced break starts a page with is
+// left to its page and the one before (see underflowToPrevious).
+func highestTop(strip *Fragment, maxDepth int, forced []BreakPoint) float64 {
+	later := make(map[*Box]bool, len(forced))
+	for _, bp := range forced {
+		later[bp.lb] = true
+	}
 	type item struct {
 		f     *Fragment
 		y     float64
@@ -1112,6 +1117,9 @@ func highestTop(strip *Fragment, maxDepth int) float64 {
 		it := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		for _, c := range it.f.Children {
+			if c.Box != nil && later[c.Box] {
+				continue
+			}
 			y := it.y + c.Y
 			if c.Kind == FragBox || c.Kind == FragLine {
 				top = math.Min(top, y)
