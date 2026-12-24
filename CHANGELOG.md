@@ -24,6 +24,10 @@ All notable changes to this module are documented here. The format follows [Keep
 - The `align` attribute of `div`, `tr` and row groups moves block children as it does in browsers, and `-webkit-left` and `-webkit-center` do so in right-to-left containers too.
 - A press outside a frame that holds focus moves focus back after `pointerdown` and `mousedown`, not before, and not at all when `mousedown` is canceled.
 - A click on a `summary` whose listeners remove it, move it out of its `details` or put another summary before it no longer opens or closes that `details` element: whether it is still the summary is asked after the listeners have run.
+- A second `summary`, or one outside a `details` element, that the click listeners make the summary now opens or closes it, as browsers do.
+- A button or `summary` does nothing when its click listeners move the clicked node elsewhere or under interactive content; removing the node changes nothing. A label asks after the listeners whether interactive content is between the clicked node and itself, so a link that gains or loses its `href` counts as it then is.
+- A control that a click listener turns into a checkbox or radio button sends no `input` or `change`.
+- Enter, F4 and Alt with Up or Down open a closed drop-down, as Space already did; Left and Right change its value; the release of a key that opened it stays with the list and no `keyup` reaches the page. A host with a select picker is asked for these keys too.
 
 ## 1.6.0 - 2026-12-24
 

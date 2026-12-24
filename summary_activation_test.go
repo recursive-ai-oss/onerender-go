@@ -34,22 +34,7 @@ func TestSummaryMovedByClickListener(t *testing.T) {
 	} {
 		for _, how := range []string{"pointer", "click()", "Enter"} {
 			t.Run(c.name+"/"+how, func(t *testing.T) {
-				p := newTestPage(t, src, 300, 300)
-				p.SetAttributeEditor(func(e AttributeEdit) {
-					doc := p.Document()
-					ed := doc.Edit()
-					err := ed.SetAttribute(p.DOMNode(e.Node), e.Name, e.Value)
-					if e.Remove {
-						err = ed.RemoveAttribute(p.DOMNode(e.Node), e.Name)
-					}
-					if err != nil {
-						t.Fatal(err)
-					}
-					cs := ed.Commit()
-					if _, err := p.Update(cs.New, cs); err != nil {
-						t.Fatal(err)
-					}
-				})
+				p := editedPage(t, src, 300, 300)
 				p.AddEventListener(byID(t, p, "s"), "click", func(*Event) {
 					if c.edit == nil {
 						return

@@ -68,11 +68,16 @@ func (p *Page) summaryActivation(target NodeID, ev *Event) NodeID {
 	if p.lacksSummary(target) && (p.defaultSummary == target || ev.fromPointer && p.onDefaultSummary(target, ev.ClientX, ev.ClientY)) {
 		return target
 	}
+	later := NoNode
 	for a := target; a != NoNode && t.valid(a); a = t.nodes[a].parent {
 		switch t.nodes[a].tag {
 		case "summary":
 			if p.detailsOfSummary(a) != NoNode {
 				return a
+			}
+			// A summary that is not one yet may be once the listeners have run.
+			if later == NoNode {
+				later = a
 			}
 		case "a", "area":
 			if attrHas(t, a, "href") {
@@ -86,11 +91,13 @@ func (p *Page) summaryActivation(target NodeID, ev *Event) NodeID {
 			if attrHas(t, a, "controls") {
 				return NoNode
 			}
-		case "button", "select", "textarea", "label", "details", "iframe", "embed", "object":
+		case "details":
+			return later
+		case "button", "select", "textarea", "label", "iframe", "embed", "object":
 			return NoNode
 		}
 	}
-	return NoNode
+	return later
 }
 
 // summaryActivate is the summary activation behaviour (HTML Standard section
