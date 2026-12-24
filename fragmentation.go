@@ -2342,7 +2342,7 @@ func (fr *Fragmenter) nextFrom(start, h float64, last bool, from int) (cut Cut, 
 // cutTallFloat ends a column that overflowed at its own end, or that holds the
 // rest of the flow, when a float taller than a column crosses that end: such a
 // float breaks across columns like any box (CSS Fragmentation 3 section 3.2),
-// so the column is full, not overflowing, and the rest of the float starts the
+// and so does what hangs below a float's own box, so the column is full, not overflowing, and the rest of the float starts the
 // next one.
 func (fr *Fragmenter) cutTallFloat(cut Cut, next float64, done bool, start, h float64) (Cut, float64, bool) {
 	end := start + h
@@ -2350,7 +2350,7 @@ func (fr *Fragmenter) cutTallFloat(cut Cut, next float64, done bool, start, h fl
 		if f.top >= end-fragEps {
 			break
 		}
-		if f.bottom-f.top > h+fragEps && f.top < end-fragEps && f.bottom > end+fragEps && f.top <= cut.End+fragEps {
+		if b := math.Max(f.bottom, f.reach); b-f.top > h+fragEps && f.top < end-fragEps && b > end+fragEps && f.top <= cut.End+fragEps {
 			cut.End, cut.Overflow, cut.Forced, cut.Level = end, false, false, BreakLevelNone
 			return cut, end, false
 		}
@@ -2378,6 +2378,8 @@ type floatSpan struct {
 	// content of: pushing the float to the next fragmentainer would leave that
 	// box empty where it starts, which makes no progress.
 	first float64
+	// reach is how far what the float holds extends, its overflow included.
+	reach float64
 }
 
 // pushFloat moves the cut up to the first float that starts inside the
@@ -2451,7 +2453,7 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 			}
 			if c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute && c.H > 0 {
 				if a := fr.parSkip[c.Box]; a != nil {
-					fr.par = append(fr.par, floatSpan{ct, ct + c.H, ct + c.H, c.Box, it.reach >= ct+c.H-fragEps, a, first})
+					fr.par = append(fr.par, floatSpan{ct, ct + c.H, ct + c.H, c.Box, it.reach >= ct+c.H-fragEps, a, first, ct + c.H})
 					continue
 				}
 				if fr.kind == FragmentColumns && (isMonolithicIn(c, fr.kind) || isAvoidInside(c, fr.kind)) {
@@ -2464,7 +2466,7 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 					// lines do not break.
 					fr.unbreakable = math.Max(fr.unbreakable, tallestLine(c, maxDepth))
 				}
-				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H, ct + c.H + math.Max(0, c.Box.Style.Margin[EdgeBottom].Resolve(it.f.W)), c.Box, it.reach >= ct+c.H-fragEps, nil, first})
+				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H, ct + c.H + math.Max(0, c.Box.Style.Margin[EdgeBottom].Resolve(it.f.W)), c.Box, it.reach >= ct+c.H-fragEps, nil, first, ct + math.Max(c.H, reachIn(c, maxDepth, fr.kind))})
 				continue
 			}
 			if it.depth < maxDepth && len(c.Children) > 0 {

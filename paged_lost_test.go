@@ -143,11 +143,10 @@ func TestPagedNoTextLost(t *testing.T) {
 	if testing.Short() {
 		seeds = 600
 	}
-	// Seeds past the short run that still lose a word, both in documents far
-	// from real ones: columns drop what overflows a box of a set height inside a
-	// float when the columns follow the pages (938), and text after a stray
-	// tbody deep in cells that span rows is not reached (1232).
-	known := map[int]bool{938: true, 1232: true}
+	// A seed past the short run that still loses a word, in a document far from
+	// real ones: text after a stray tbody deep in cells that span rows is not
+	// reached.
+	known := map[int]bool{1232: true}
 	failed := 0
 	for seed := range seeds {
 		if known[seed] {
@@ -195,6 +194,8 @@ func TestPagedTextOnceLost(t *testing.T) {
 			`<div style="columns:3"><div style="height:400px"><div style="height:340px"></div><div style="height:340px"></div><div style="float:right">w1</div></div></div>`},
 		{"repeated header of a table in a float",
 			`<div style="height:20px"></div><div style="float:left"><table><thead><tr><td>whead</td></tr></thead><tbody><tr><td><div style="height:630px;padding:40px 0"></div></td></tr><tr><td><div style="height:40px"></div></td></tr></tbody><tfoot><tr><td><div style="height:280px"></div></td></tr></tfoot></table>w1<div style="height:90px"></div>w2</div>`},
+		{"overflow below a float in columns that follow the pages",
+			`<div style="columns:2;column-fill:auto"><div style="break-after:column"></div><table><tbody><tr><td><div style="height:280px"></div></td></tr></tbody></table><div style="height:280px"></div><div style="float:left"><div style="height:400px">w1<div style="height:630px"></div><div style="height:90px">w2</div></div></div></div>`},
 		{"page left empty before content that goes on",
 			`<table><tbody><tr><td><table><tbody><tr><td><table><tbody><tr><td><div style="height:630px;"></div></td></tr><tr><td><div style="height:630px"></div></td></tr></tbody></table></td></tr><tr style="break-inside:avoid"><td><div style="height:20px"></div><div style="height:280px;margin-bottom:200px;"></div><div style="height:280px"></div></td></tr></tbody></table></td><td><div style="display:grid;grid-template-columns:1fr 1fr;"><table><tbody><tr></tr><tr><td><div style="height:630px;margin-bottom:200px;"></div></td></tr></tbody></table><div></div>w19<div></div><div><div></div><div style="height:90px;margin-bottom:200px;"></div><div style="height:630px;break-inside:avoid;">w23</div></div></div></td></tr><tr></tr></tbody></table>w34<div></div><div></div>w40`},
 	} {

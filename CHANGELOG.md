@@ -13,6 +13,8 @@ All notable changes to this module are documented here. The format follows [Keep
 - Printing no longer loses text that overflows or hangs below a box: the
   content of floats, boxes taller than a page inside columns, floats beside the
   space a page break drops, and tables inside floats that repeat their header.
+- Columns go on for what hangs below a float's own box, so it is no longer
+  lost in print when the columns follow the pages.
 - A forced page break near a box that reaches past it no longer repeats until
   the page limit.
 - A `thead` or `tfoot` with `break-inside: auto` is no longer repeated on every
