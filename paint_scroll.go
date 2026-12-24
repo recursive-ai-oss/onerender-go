@@ -59,7 +59,7 @@ func (q *painter) scrollScope(f *Fragment, cl *scopeNode) *scopeNode {
 	}
 	dx, dy := q.p.scrollShift(f)
 	n := &scopeNode{parent: cl, kind: scopeScroll, node: f.Node, plane: NoNode, frag: f,
-		r: Rect{X: scrollDevice(dx, q.dpr), Y: scrollDevice(dy, q.dpr)}, baked: f.scr.bars != (barSet{}) && barThickness(f.Box.Style, q.p.opts.Scrollbars) > 0}
+		r: Rect{X: scrollDevice(dx, q.dpr), Y: scrollDevice(dy, q.dpr)}, baked: f.scr.bars != (barSet{}) && hasBars(f.Box.Style, q.p.opts.Scrollbars)}
 	n.depth = 1
 	if cl != nil {
 		n.depth = cl.depth + 1

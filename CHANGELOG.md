@@ -14,10 +14,16 @@ All notable changes to this module are documented here. The format follows [Keep
 - `ScrollIntoViewOptions.OnlyIfNeeded`, as `scrollIntoViewIfNeeded` scrolls.
 
 ### Changed
+- Check boxes and radio buttons with their native look take no padding or border, an input button keeps the normal line height, and a drop-down with `appearance: none` takes the author's line height, as in browsers.
+- With classic scroll bars, viewport units leave out a bar the root element shows with `overflow: scroll`.
+- `::-webkit-scrollbar` rules and the parts of a colour input, `::-webkit-color-swatch-wrapper` and `::-webkit-color-swatch`, shape and paint them.
 - A `use` element can refer into another file of the document's origin, read through the host's resolver.
 - With `Options.Scripting` set, `noscript` elements are not rendered, and the one-call functions of `render` and nested documents parse with scripting on.
 
 ### Fixed
+- A box of 100% width inside a box shrunk to its text no longer wraps that text.
+- A positioned box between table parts takes an anonymous cell or row of its own, as in browsers.
+- A fraction of a pixel of overflow that rounds away brings no automatic scroll bar.
 - `flex-wrap: balance` with three or more lines gives earlier lines the extra items, as browsers do, where one line could be left far shorter than the rest.
 - A table row is no longer made taller by a cell that is shorter than the baseline of its overflowing content.
 - A fixed table layout scales percentage columns that do not fit beside the length columns, and gives spare width to the length columns, as browsers do.

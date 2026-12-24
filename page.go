@@ -262,6 +262,9 @@ type Page struct {
 	quirks    bool        // the document is in quirks mode
 	lineQuirk bool        // quirks or limited-quirks mode: no strut for lines without text
 	paged     *pagedState // set while the document is paginated
+	// unitBars is the width and height the root element's own scrollbars take
+	// from the viewport units.
+	unitBars [2]float64
 	// unitVP, set while paginating, is the size viewport units resolve against.
 	unitVP *[2]float64
 	// mediaVP, set by a pagination and kept until the viewport is set again, is
@@ -507,6 +510,10 @@ func (p *Page) styleContext() onehtml.StyleContext {
 	if len(p.opts.Environment) > 0 {
 		styleLists(&ctx).Environment = p.opts.Environment
 	}
+	if p.unitVP == nil && p.unitBars != [2]float64{} {
+		ctx.ViewportWidth, ctx.ViewportHeight = p.unitViewport()
+		ctx.MediaWidth, ctx.MediaHeight = p.opts.Width, p.opts.Height
+	}
 	if p.unitVP != nil {
 		// Viewport units and media queries keep the first page's size while a
 		// document of pages of different sizes is laid out page by page
@@ -586,6 +593,7 @@ func (p *Page) layout(ctx context.Context) error {
 		p.settleDetails()
 	}
 	p.mediaStyleFlush()
+	p.syncUnitBars()
 	p.inLayout = true
 	defer func() { p.inLayout = false }()
 	for pass := 0; ; pass++ {
@@ -831,8 +839,8 @@ func (p *Page) viewportScroll(f *Fragment, room barRoom, bars barSet, ox, oy Ove
 	}
 	sd.sh = math.Max(sd.ch, bottom-sd.cy)
 	sd.hiY = math.Max(0, sd.sh-sd.ch)
-	sd.needV = sd.sh > sd.ch+scrollEps
-	sd.needH = sd.sw > sd.cw+scrollEps
+	sd.needV = barNeeded(sd.sh, sd.ch)
+	sd.needH = barNeeded(sd.sw, sd.cw)
 	return sd
 }
 

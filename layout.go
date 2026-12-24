@@ -719,10 +719,12 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 	default:
 		w := st.Width
 		if v, ok := c.specifiedSizeW(w, cbW, cbWDef); ok {
-			if w.Kind == LengthPercent {
+			if w.Kind == LengthPercent && v != cbW {
 				// A percentage width is kept in 1/64 px, the unit browsers
 				// lay out in, so it agrees with a share of the same size
-				// worked out by dividing free space.
+				// worked out by dividing free space. The whole width is left as
+				// it is: a box shrunk to its text is not on that grid, and a
+				// hair less would wrap the text it was sized by.
 				v = layoutUnitFloor(v)
 			}
 			cw = contentFromSpecified(v, st, bp)

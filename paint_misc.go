@@ -1101,6 +1101,16 @@ func (q *painter) paintBars(op *paintOp) {
 		// visible descendants still draw (CSS 2.2 section 11.2).
 		return
 	}
+	if st.bars != nil && q.p.opts.Scrollbars == ScrollbarsClassic {
+		ox, oy := q.p.scrollOf(f.Node, sd)
+		x, y := op.x, op.y
+		if f == q.rootFrag() {
+			x, y = 0, 0
+		}
+		q.l.SetNode(f.Node)
+		q.paintStyledBars(f.Node, sd, st.bars, x, y, ox, oy)
+		return
+	}
 	thick := barThickness(st, q.p.opts.Scrollbars)
 	if thick <= 0 {
 		return

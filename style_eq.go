@@ -94,6 +94,9 @@ func eqStyle(a, b *Style) bool {
 	if a.nat != b.nat {
 		return false
 	}
+	if a.bars != b.bars && (a.bars == nil || b.bars == nil || !eqbarLook(a.bars, b.bars)) {
+		return false
+	}
 	if a.ZIndex != b.ZIndex {
 		return false
 	}
@@ -1390,6 +1393,29 @@ func eqVerticalAlign(a, b *VerticalAlign) bool {
 		return false
 	}
 	if !eqLength(&a.Length, &b.Length) {
+		return false
+	}
+	return true
+}
+
+// eqbarLook reports whether a and b hold the same values.
+func eqbarLook(a, b *barLook) bool {
+	if a.v != b.v {
+		return false
+	}
+	if a.h != b.h {
+		return false
+	}
+	if a.bar != b.bar && (a.bar == nil || b.bar == nil || !eqStyle(a.bar, b.bar)) {
+		return false
+	}
+	if a.track != b.track && (a.track == nil || b.track == nil || !eqStyle(a.track, b.track)) {
+		return false
+	}
+	if a.thumb != b.thumb && (a.thumb == nil || b.thumb == nil || !eqStyle(a.thumb, b.thumb)) {
+		return false
+	}
+	if a.corner != b.corner && (a.corner == nil || b.corner == nil || !eqStyle(a.corner, b.corner)) {
 		return false
 	}
 	return true

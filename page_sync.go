@@ -140,6 +140,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.forms = nil
 	p.in().now = now
 	p.styleOpts = append(p.styleOpts, opts...)
+	p.unitBars = [2]float64{}
 	so := append([]onehtml.StyleOption{onehtml.WithStyleContext(p.styleContext())}, p.styleOpts...)
 	p.styles = doc.Style(so...)
 	p.domNode = make([]NodeID, doc.Len()+1)
@@ -230,7 +231,7 @@ func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID)
 	idx := n.Index()
 	cid, tmpl, own := p.classOf(n, cs)
 	inVisited := p.insideVisited(idx)
-	share := own == nil && len(p.fontScopes) == 0 && !inVisited && p.finalKey(n, cid, parent)
+	share := own == nil && len(p.fontScopes) == 0 && !inVisited && !p.styledBars(n) && p.finalKey(n, cid, parent)
 	if share {
 		if f, ok := p.finals[string(p.keyBuf)]; ok {
 			p.setFinal(idx, f.id)
@@ -358,7 +359,8 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 			reSizeDependents(st, cs, p.styles, n, old)
 		}
 	}
-	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, p.dropDep, p.dropRules)
+	vw, vh := p.opts.Width-p.unitBars[0], p.opts.Height-p.unitBars[1]
+	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, vw, vh, p.dropDep, p.dropRules)
 	if p.dropDep {
 		fixDroppedSpacing(st, cs, p.styles, n)
 	}
@@ -366,8 +368,9 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		p.fixAnchor(st, cs, n)
 	}
 	fixGapDecorations(st, cs, p.opts.DevicePixelRatio)
-	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
+	fixFlexBasis(st, cs, vw, vh)
 	applyHints(st, cs, n, p.styles, p.opts.DevicePixelRatio)
+	st.bars = p.barLookOf(n, cs.Get("scrollbar-width"), cs.Get("scrollbar-color"))
 	if n.Name() == "html" {
 		metaColorScheme(st, n)
 	}
@@ -376,6 +379,9 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		st.nat.css = true
 	}
 	applyBase(st, ps, n, p.styles)
+	if !themedFace(p.opts.FormTheme, n) || p.opts.NoUserAgentStyles {
+		applyNativeBox(st, n)
+	}
 	applyOutlineAccent(st, cs, n, p.styles)
 	fixRubyDisplay(st, ps, n, p.styles)
 	if st.Display == DisplayRubyText && (ps == nil || ps.Display != DisplayRuby && ps.Display != DisplayRubyTextContainer && ps.Display != DisplayRubyBaseContainer) {
@@ -1178,7 +1184,7 @@ func (p *Page) applyViewport() {
 	p.vpStale = false
 	p.finals = nil
 	p.refreshFontFaces()
-	if p.mediaVP != nil || p.freshEngine {
+	if p.mediaVP != nil || p.freshEngine || p.unitBars != [2]float64{} {
 		p.freshEngine = false
 		// With a media size of its own the cascade's engine would be reused as
 		// long as that size stays put, keeping viewport units made for the
