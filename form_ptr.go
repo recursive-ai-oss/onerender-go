@@ -634,6 +634,19 @@ func (p *Page) selectKey(id NodeID, c *ctl, key string, mods Modifiers) bool {
 		} else {
 			target = step(cur, -1)
 		}
+	case "ArrowLeft", "ArrowRight":
+		// A closed drop-down takes these as it takes Up and Down (observed
+		// in browsers); a list box and an open list leave them alone.
+		switch {
+		case c.kind != ckSelectMenu || in.open == id || mods&(ModControl|ModAlt|ModMeta) != 0:
+			moved = false
+		case key == "ArrowRight" && cur >= 0:
+			target = step(cur, 1)
+		case cur >= 0:
+			target = step(cur, -1)
+		default:
+			target = step(-1, 1)
+		}
 	case "Home", "PageUp":
 		target = step(-1, 1)
 	case "End", "PageDown":
@@ -655,7 +668,7 @@ func (p *Page) selectKey(id NodeID, c *ctl, key string, mods Modifiers) bool {
 				in.open = NoNode
 				return false
 			}
-		} else if key == " " {
+		} else if opensSelect(key, mods) {
 			if p.hostPicksSelect(id, c) {
 				return true
 			}
@@ -781,6 +794,22 @@ func defaultCode(key string) string {
 	return key
 }
 
+// opensSelect reports whether a key opens a closed drop-down: Space, Enter,
+// F4, and Alt with Up or Down (observed in browsers on Linux).
+func opensSelect(key string, mods Modifiers) bool {
+	switch key {
+	case " ":
+		return true
+	case "Enter":
+		return mods&(ModControl|ModAlt|ModMeta) == 0
+	case "F4":
+		return mods&(ModControl|ModAlt|ModMeta) == 0
+	case "ArrowDown", "ArrowUp":
+		return mods&ModAlt != 0 && mods&(ModControl|ModMeta) == 0
+	}
+	return false
+}
+
 // controlKey runs a key's default action on the focused form control and
 // reports whether the control used the key, so the page does not scroll
 // with it.
@@ -879,10 +908,12 @@ func (p *Page) controlKey(k KeyInput) bool {
 			p.implicitSubmit(id)
 			return true
 		}
-		p.selectKey(id, c, k.Key, k.Modifiers)
+		used := p.selectKey(id, c, k.Key, k.Modifiers)
 		switch k.Key {
 		case "ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown", " ":
 			return true
+		case "Enter", "F4", "ArrowLeft", "ArrowRight":
+			return used
 		}
 	}
 	return false
