@@ -902,8 +902,8 @@ func (pg *paginator) run() {
 			}
 			cut, next, done, cur2 = fr.nextCursor(start, h, len(pages) >= pg.opts.MaxPages-1, -1)
 		}
-		for !pg.stopped() && !done && unaligned < maxUnalignPasses && fr.cutsAligned(cut.End) {
-			ns := unalignCells(strip, cut.End, p.limits.MaxBoxDepth)
+		for !pg.stopped() && !done && unaligned < maxUnalignPasses && fr.cutsAligned(start, cut.End) {
+			ns := unalignCells(strip, start, cut.End, p.limits.MaxBoxDepth)
 			if ns == strip {
 				break
 			}

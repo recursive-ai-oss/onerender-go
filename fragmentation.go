@@ -3171,7 +3171,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		// A long list is cut once per fragmentainer: skip the children that
 		// ended well above this one, and stop at the first that starts below
 		// it, instead of looking at every child every time.
-		if ix := f.childIndex(maxDepth); (carry.cols == nil || !ix.hasAbs) && len(carry.moved) == 0 {
+		if ix := f.childIndex(maxDepth, kind); (carry.cols == nil || !ix.hasAbs) && len(carry.moved) == 0 {
 			// Absolutely positioned children of columns are placed by
 			// column space, not by where the strip has them, so a box
 			// with such children is always walked whole.
@@ -3801,11 +3801,12 @@ func subtreeReach(f *Fragment, maxDepth int) float64 {
 }
 
 // cutsAligned reports whether a cut at strip offset y falls inside a table
-// cell whose content vertical-align moved down.
-func (fr *Fragmenter) cutsAligned(y float64) bool {
+// cell whose content vertical-align moved down and that starts at or below
+// from, where the page does: what an earlier page shows stays as it was.
+func (fr *Fragmenter) cutsAligned(from, y float64) bool {
 	i := sort.Search(len(fr.aligned), func(i int) bool { return fr.aligned[i].top >= y-fragEps })
 	for i--; i >= 0 && fr.alignedReach[i] > y+fragEps; i-- {
-		if fr.aligned[i].bottom > y+fragEps {
+		if fr.aligned[i].bottom > y+fragEps && fr.aligned[i].top > from-fragEps {
 			return true
 		}
 	}
@@ -3813,19 +3814,19 @@ func (fr *Fragmenter) cutsAligned(y float64) bool {
 }
 
 // unalignCells returns strip with the content of the cells a cut at y falls
-// inside at their tops, which is where pages show the content of a cell they
+// inside, among those starting at or below from, at their tops, which is where pages show the content of a cell they
 // cut, wherever vertical-align would put it in one piece (observed in
 // browsers). Breaks are then found in the content as it will show. Only what
 // changes is copied.
-func unalignCells(f *Fragment, y float64, maxDepth int) *Fragment {
+func unalignCells(f *Fragment, from, y float64, maxDepth int) *Fragment {
 	var kids []*Fragment
 	for i, c := range f.Children {
 		ct := y - c.Y
 		if maxDepth <= 0 || c.Kind != FragBox || ct <= fragEps || ct >= pageReach(c, maxDepth)-fragEps {
 			continue
 		}
-		n := unalignCells(c, ct, maxDepth-1)
-		if dy := c.cd().alignDY; dy > 0 && ct < c.H-fragEps {
+		n := unalignCells(c, from-c.Y, ct, maxDepth-1)
+		if dy := c.cd().alignDY; dy > 0 && ct < c.H-fragEps && c.Y > from-fragEps {
 			if n == c {
 				n = cellCopy(c)
 			}
@@ -3911,6 +3912,8 @@ var childIndexMin = 64
 // childIndex is what slicing needs to find the children of a long list that
 // meet a fragmentainer without visiting the others.
 type childIndex struct {
+	// kind is the fragmentation whose reach the index holds.
+	kind FragmentationKind
 	// reach[i] is the furthest below its parent's top any of children 0..i
 	// reaches, subtree overflow included.
 	reach []float64
@@ -3928,17 +3931,16 @@ type childIndex struct {
 // childIndex returns the index of f's children, built on first use. The
 // fragments of a layout are never changed once made, so the index stays
 // right for as long as they are shared.
-func (f *Fragment) childIndex(maxDepth int) *childIndex {
-	if f.kids != nil && len(f.kids.reach) == len(f.Children) && f.kids.first == f.Children[0] {
+func (f *Fragment) childIndex(maxDepth int, kind FragmentationKind) *childIndex {
+	if f.kids != nil && f.kids.kind == kind && len(f.kids.reach) == len(f.Children) && f.kids.first == f.Children[0] {
 		return f.kids
 	}
-	ix := &childIndex{reach: make([]float64, len(f.Children)), sorted: true, first: f.Children[0]}
+	ix := &childIndex{kind: kind, reach: make([]float64, len(f.Children)), sorted: true, first: f.Children[0]}
 	r := math.Inf(-1)
 	for i, c := range f.Children {
 		reach := math.Max(c.H, 0)
-		if c.Kind == FragBox || c.Kind == FragLine || c.Kind == FragColumn {
-			// The longer reach of pages only makes columns look at more.
-			reach = pageReach(c, maxDepth)
+		if c.Kind == FragBox || c.Kind == FragLine || c.Kind == FragColumn && kind == FragmentPages {
+			reach = reachIn(c, maxDepth, kind)
 		}
 		r = math.Max(r, c.Y+reach)
 		ix.reach[i] = r
