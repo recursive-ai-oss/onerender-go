@@ -200,3 +200,17 @@ func TestPagedForcedBreakTakenOnce(t *testing.T) {
 		t.Fatalf("%d pages", len(pd.Pages))
 	}
 }
+
+// What a negative margin pulls above the first page keeps its whole box.
+func TestPagedAboveFirstPageKeepsBox(t *testing.T) {
+	_, pd := paginateHTML(t, `<style>body{margin:0}</style><div style="margin-top:-30px;height:60px">w1</div>`, 300, 300, [4]float64{})
+	div := pd.Pages[0].Content
+	y := 0.0
+	for len(div.Children) > 0 && div.Children[0].Kind == FragBox {
+		div = div.Children[0]
+		y += div.Y
+	}
+	if y != -30 || div.H != 60 {
+		t.Fatalf("box at %v, %v tall, want -30 and 60", y, div.H)
+	}
+}

@@ -13,6 +13,8 @@ All notable changes to this module are documented here. The format follows [Keep
   the page limit.
 - A `thead` or `tfoot` with `break-inside: auto` is no longer repeated on every
   page, as in browsers.
+- What a negative margin pulls above the top of the first page is no longer cut
+  from the page's boxes.
 
 ## 1.6.0 - 2026-12-24
 

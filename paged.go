@@ -1041,7 +1041,15 @@ func (pg *paginator) run() {
 		sh.Children = nil
 		if !pc.blank {
 			var grow float64
-			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pg.blockSize(pc.pb.Area), p.limits.MaxBoxDepth, 0, FragmentPages, cutEnds[:i], sliceEnv{page: pg.contentRoom(pc.pb, pc.strip, i), in: pc.cut.Carry, out: pc.cut.CarryOut, hoisted: pg.absOf[pc.strip].set(), pages: ranges[pc.strip]})
+			lo, in := pc.cut.Start, pc.cut.Carry
+			if i == 0 {
+				// Nothing comes before the first page: what a negative margin
+				// pulls above its top is still part of it.
+				if top := highestTop(pc.strip, p.limits.MaxBoxDepth); top < lo {
+					lo, in = top, top
+				}
+			}
+			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, lo, pc.cut.End, pc.cut.Start+pg.blockSize(pc.pb.Area), p.limits.MaxBoxDepth, 0, FragmentPages, cutEnds[:i], sliceEnv{page: pg.contentRoom(pc.pb, pc.strip, i), in: in, out: pc.cut.CarryOut, hoisted: pg.absOf[pc.strip].set(), pages: ranges[pc.strip]})
 			sh.H = math.Max(0, math.Min(pc.cut.End, pc.strip.H)-pc.cut.Start) + grow
 			sh.Continued = pc.cut.End < pc.strip.H-fragEps
 			sh.Resumed = pc.cut.Start > fragEps
@@ -1086,6 +1094,32 @@ func (pg *paginator) run() {
 		pg.doc.Pages = append(pg.doc.Pages, pc.pb)
 	}
 	pg.decorate()
+}
+
+// highestTop is the offset in strip of the highest box or line under it, or 0
+// when none is above its top.
+func highestTop(strip *Fragment, maxDepth int) float64 {
+	type item struct {
+		f     *Fragment
+		y     float64
+		depth int
+	}
+	top := 0.0
+	stack := []item{{strip, 0, 0}}
+	for len(stack) > 0 {
+		it := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, c := range it.f.Children {
+			y := it.y + c.Y
+			if c.Kind == FragBox || c.Kind == FragLine {
+				top = math.Min(top, y)
+			}
+			if it.depth < maxDepth && len(c.Children) > 0 {
+				stack = append(stack, item{c, y, it.depth + 1})
+			}
+		}
+	}
+	return top
 }
 
 // contentRoom is the block size of page i for the strip it shows: the root's
