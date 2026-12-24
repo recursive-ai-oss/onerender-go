@@ -52,6 +52,14 @@ func TestUseOfAnotherFile(t *testing.T) {
 	}
 }
 
+// A use element finds an element of another drawing of the same document.
+func TestUseOfAnotherDrawing(t *testing.T) {
+	got := externalUseMarkup(t, `<svg width="9" height="9"><use href="#dot"/></svg><svg width="9" height="9"><circle id="dot" r="4"/></svg>`, nil)
+	if n := strings.Count(got, `id="dot"`); n != 2 || !strings.Contains(got, "<defs><circle") {
+		t.Errorf("the circle is not among the first drawing's definitions: %s", got)
+	}
+}
+
 func FuzzUseOfAnotherFile(f *testing.F) {
 	f.Add(`<svg><rect id="a" width="4" height="2"/></svg>`, "icons.svg#a")
 	f.Add(`<svg><g id="a"><use href="#a" fill="url(#a)"/></g>`, "icons.svg#a")

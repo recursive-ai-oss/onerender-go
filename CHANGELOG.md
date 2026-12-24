@@ -21,6 +21,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - With `Options.Scripting` set, `noscript` elements are not rendered, and the one-call functions of `render` and nested documents parse with scripting on.
 
 ### Fixed
+- A `use` element draws an element of another inline drawing of the document.
 - A box of 100% width inside a box shrunk to its text no longer wraps that text.
 - A positioned box between table parts takes an anonymous cell or row of its own, as in browsers.
 - A fraction of a pixel of overflow that rounds away brings no automatic scroll bar.
