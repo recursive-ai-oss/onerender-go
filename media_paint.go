@@ -62,7 +62,10 @@ func (q *painter) paintMediaElement(f *Fragment, op *paintOp) {
 	g := q.geomOf(f, op.x, op.y)
 	if !m.audio {
 		drawn := false
-		if h, nat, ok := p.mediaFrameImage(m); ok {
+		if slot := p.tree.nodes[f.Node].cd().canvas; slot != 0 {
+			q.paintReplacedImage(f, op, slot, p.imgs.list[slot-1].nat, 1)
+			drawn = true
+		} else if h, nat, ok := p.mediaFrameImage(m); ok {
 			// The bars a frame leaves under object-fit are black (observed in
 			// browsers).
 			q.l.SetNode(f.Node)

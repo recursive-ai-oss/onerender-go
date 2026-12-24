@@ -1091,6 +1091,20 @@ func (p *Page) SetSelectedIndex(id NodeID, i int) {
 // document is left alone. The field does not scroll to the new selection, as in
 // browsers; the next key or edit scrolls it to the caret.
 func (p *Page) SetSelectionRange(id NodeID, start, end int, backward bool) {
+	p.SetSelectionRangeWith(id, start, end, SelectionRangeOptions{Backward: backward})
+}
+
+// SelectionRangeOptions are the options of [Page.SetSelectionRangeWith]. The
+// zero value selects forwards and fires select when the selection changed.
+type SelectionRangeOptions struct {
+	// Backward puts the focus, where the caret is, at the start of the range.
+	Backward bool
+	// NoSelectEvent fires no select event, for a host that fires its own.
+	NoSelectEvent bool
+}
+
+// SetSelectionRangeWith is [Page.SetSelectionRange] with options.
+func (p *Page) SetSelectionRangeWith(id NodeID, start, end int, o SelectionRangeOptions) {
 	defer p.spellSync()
 	p.refreshControls()
 	c := p.control(id)
@@ -1103,7 +1117,7 @@ func (p *Page) SetSelectionRange(id NodeID, start, end int, backward bool) {
 	n := utf16Len(c.value)
 	start, end = min(max(start, 0), n), min(max(end, 0), n)
 	oa, of := c.selA, c.selF
-	if backward {
+	if o.Backward {
 		c.setSel(end, start)
 	} else {
 		c.setSel(start, end)
@@ -1111,7 +1125,7 @@ func (p *Page) SetSelectionRange(id NodeID, start, end int, backward bool) {
 	c.lastEdit = ""
 	p.in().caretT = p.in().now
 	p.hitGen++
-	if c.selA != oa || c.selF != of {
+	if !o.NoSelectEvent && (c.selA != oa || c.selF != of) {
 		// setSelectionRange queues a select event (HTML Standard section
 		// 4.10.18.? set the selection range).
 		p.toggleQueue = append(p.toggleQueue, toggleTask{id: id, typ: "selectset"})

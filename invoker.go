@@ -88,6 +88,9 @@ func (p *Page) commandTarget(id NodeID) NodeID {
 // commandInvoke runs the activation behaviour of a command button that does
 // not submit or reset a form.
 func (p *Page) commandInvoke(id NodeID) {
+	if p.opts.HostRunsInvokers {
+		return
+	}
 	if p.Disabled(id) {
 		return
 	}

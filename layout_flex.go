@@ -854,10 +854,11 @@ const flexBalanceWork = 1 << 22
 
 // balanceLines spreads the items over as many lines as the greedy fill made,
 // or flex-line-count when that is more, so that the longest line is as short
-// as it can be; earlier lines take the extra when it does not matter (CSS
-// Flexbox 2 section 9.7, flex-wrap: balance). The shortest bound that still
-// fits in that many lines is found by halving; an item longer than limit
-// keeps a line of its own, as in the greedy fill.
+// as it can be, and then each line after it as short as that leaves possible,
+// which gives earlier lines the extra (CSS Flexbox 2 section 9.7, flex-wrap:
+// balance). The shortest bound that still fits in that many lines is found by
+// halving; an item longer than limit keeps a line of its own, as in the greedy
+// fill.
 func (fx *flexRun) balanceLines(items []*flexItem, greedy []*flexLine, limit float64) []*flexLine {
 	want := max(len(greedy), fx.st.Flex.LineCount)
 	want = min(want, len(items))
@@ -921,7 +922,44 @@ func (fx *flexRun) balanceLines(items []*flexItem, greedy []*flexLine, limit flo
 		ln.items = ln.items[:len(ln.items)-1]
 		best = append(best[:k+1], append([]*flexLine{tail}, best[k+1:]...)...)
 	}
-	return best
+	return fx.evenLines(items, best)
+}
+
+// evenLines fills the lines of a balanced container one after another, each
+// to the shortest bound under which what is left still fits the lines that are
+// left, so that no line takes all it could while a later one stays short.
+func (fx *flexRun) evenLines(items []*flexItem, lines []*flexLine) []*flexLine {
+	n := len(lines)
+	if n < 3 || len(items)*n > flexBalanceWork/48 {
+		// Two lines are decided by the bound alone.
+		return lines
+	}
+	out := make([]*flexLine, 0, n)
+	rest := items
+	for left := n; left > 1 && len(rest) > 0; left-- {
+		lo, hi := 0.0, 0.0
+		for _, it := range rest {
+			w := it.hypo + it.outerExtraMain()
+			lo = math.Max(lo, w)
+			hi += math.Max(0, w) + fx.gapM
+		}
+		hi = math.Max(hi, lo)
+		for i := 0; i < 48 && hi-lo > 1e-6; i++ {
+			if mid := (lo + hi) / 2; len(fx.greedyLines(rest, mid)) <= left {
+				hi = mid
+			} else {
+				lo = mid
+			}
+		}
+		// Every line that is left keeps at least one item.
+		k := max(1, min(len(fx.greedyLines(rest, hi)[0].items), len(rest)-left+1))
+		out = append(out, &flexLine{items: rest[:k:k]})
+		rest = rest[k:]
+	}
+	if len(rest) > 0 {
+		out = append(out, &flexLine{items: rest})
+	}
+	return out
 }
 
 // resolveFlexible distributes the free space of a line over its items

@@ -496,6 +496,10 @@ type Style struct {
 	// nat records how a form control was styled (see paint_controls.go).
 	nat nativeLook
 
+	// bars is what ::-webkit-scrollbar rules make of the box's scroll bars,
+	// nil for the platform's.
+	bars *barLook
+
 	ZIndex    int
 	ZIndexSet bool // false for z-index: auto
 	Opacity   float64

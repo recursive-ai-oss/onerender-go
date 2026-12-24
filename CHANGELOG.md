@@ -5,10 +5,33 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Added
+- `Page.ResourceChanged`: the host answers an address with something else, and the page reads it again and repaints what shows it.
+- `Page.RegisterProperties`: registers custom properties for the loaded document, as `CSS.registerProperty` does, and returns an error for a list it refuses. A registration made there wins over an `@property` rule of the same name.
+- `Page.SetVideoFrame`: the current frame of a video, for a host that decodes it without a `MediaHost`.
+- `Options.HostRunsInvokers`: the host runs `popovertarget` and `commandfor` buttons itself.
+- `Page.SetScripting` changes `Options.Scripting` on a loaded page; the `scripting` media feature follows.
+- `Page.SetSelectionRangeWith` and `SelectionRangeOptions`: a selection set without a `select` event.
+- `ScrollIntoViewOptions.OnlyIfNeeded`, as `scrollIntoViewIfNeeded` scrolls.
 - Long press: a finger held still selects the word under it in page text, a text field or an editing host, moves the focus as a press there does (to a button or a checkbox too), and fires `contextmenu`; lifting it does not click. A link, an image, a draggable element or selected text gets `dragstart` and `pointercancel` instead, and `contextmenu` when the finger lifts. It happens in the `SetTime` or `Advance` call that reaches its time; `Page.NextLongPressTime` says when that is and `InputOptions.LongPressDelay` (default 680 ms) how long it takes. A host that never advances time gets taps as before.
 - A tap with two fingers no longer clicks.
 
+### Changed
+- Requires the onehtml version that reads `flex-wrap: balance` with `wrap` or `wrap-reverse`, switches the `scripting` media feature on a loaded document and takes property registrations from its host.
+- Check boxes and radio buttons with their native look take no padding or border, an input button keeps the normal line height, and a drop-down with `appearance: none` takes the author's line height, as in browsers.
+- With classic scroll bars, viewport units leave out a bar the root element shows with `overflow: scroll`.
+- A `use` element can refer into another file of the document's origin, read through the host's resolver.
+- With `Options.Scripting` set, `noscript` elements are not rendered, and the one-call functions of `render` and nested documents parse with scripting on.
+
 ### Fixed
+- A `use` element draws an element of another inline drawing of the document.
+- A box of 100% width inside a box shrunk to its text no longer wraps that text.
+- A positioned box between table parts takes an anonymous cell or row of its own, as in browsers.
+- A fraction of a pixel of overflow that rounds away brings no automatic scroll bar.
+- `flex-wrap: balance` with three or more lines gives earlier lines the extra items, as browsers do, where one line could be left far shorter than the rest.
+- A table row is no longer made taller by a cell that is shorter than the baseline of its overflowing content.
+- A fixed table layout scales percentage columns that do not fit beside the length columns, and gives spare width to the length columns, as browsers do.
+- The `align` attribute of `div`, `tr` and row groups moves block children as it does in browsers, and `-webkit-left` and `-webkit-center` do so in right-to-left containers too.
+- A press outside a frame that holds focus moves focus back after `pointerdown` and `mousedown`, not before, and not at all when `mousedown` is canceled.
 - A click on a `summary` whose listeners remove it, move it out of its `details` or put another summary before it no longer opens or closes that `details` element: whether it is still the summary is asked after the listeners have run.
 - A second `summary`, or one outside a `details` element, that the click listeners make the summary now opens or closes it, as browsers do.
 - A button or `summary` does nothing when its click listeners move the clicked node elsewhere or under interactive content; removing the node changes nothing. A label asks after the listeners whether interactive content is between the clicked node and itself, so a link that gains or loses its `href` counts as it then is.

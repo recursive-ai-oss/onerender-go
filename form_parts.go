@@ -110,10 +110,14 @@ func (p *Page) facePart(id NodeID, c *ctl, part string) (Rect, bool) {
 		if !ok {
 			return Rect{}, false
 		}
+		look, styled := p.swatchLookOf(id)
 		switch part {
 		case ControlPartColorSwatchWrapper:
 			return r, true
 		case ControlPartColorSwatch:
+			if styled {
+				return look.swatch(r), true
+			}
 			z := st.effZoom()
 			return Rect{r.X + 2*z, r.Y + 4*z, math.Max(0, r.W-4*z), math.Max(0, r.H-8*z)}, true
 		}

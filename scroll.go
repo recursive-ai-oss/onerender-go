@@ -30,6 +30,13 @@ const (
 	scrollEps = 1.0 / 64
 )
 
+// barNeeded reports whether content of one size asks an automatic scrollbar
+// of a scrollport of another. Both are taken to whole pixels first, so a
+// fraction of a pixel that rounds away brings no bar (observed in browsers).
+func barNeeded(content, port float64) bool {
+	return content > port+scrollEps && math.Round(content) > math.Round(port)
+}
+
 // barThickness is the width of a classic scrollbar for a style.
 func barThickness(st *Style, mode ScrollbarMode) float64 {
 	if mode != ScrollbarsClassic {
@@ -64,8 +71,8 @@ func scrollsAxis(o Overflow) bool {
 // on both sides for both-edges (CSS Overflow 4 section 3).
 func barRoomFor(st *Style, oy Overflow, bars barSet, mode ScrollbarMode) barRoom {
 	var rm barRoom
-	t := barThickness(st, mode)
-	if t == 0 {
+	t, th := barWidths(st, mode)
+	if t == 0 && th == 0 {
 		return rm
 	}
 	stable := st.ScrollbarGutter&ScrollbarGutterStable != 0 && scrollsAxis(oy)
@@ -84,7 +91,7 @@ func barRoomFor(st *Style, oy Overflow, bars barSet, mode ScrollbarMode) barRoom
 		}
 	}
 	if bars.h {
-		rm.bottom = t
+		rm.bottom = th
 	}
 	return rm
 }
@@ -143,7 +150,7 @@ func (s *scrollData) growBlock(d float64) {
 	if s.canY {
 		s.hiY = math.Max(0, s.sh-s.ch)
 	}
-	s.needV = s.sh > s.ch+scrollEps
+	s.needV = barNeeded(s.sh, s.ch)
 }
 
 func (s *scrollData) clampX(v float64) float64 { return math.Min(math.Max(v, s.loX), s.hiX) }
@@ -486,8 +493,8 @@ func makeScrollDataDir(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars
 	if !sd.canY {
 		sd.loY, sd.hiY = 0, 0
 	}
-	sd.needV = sd.sh > sd.ch+scrollEps
-	sd.needH = sd.sw > sd.cw+scrollEps
+	sd.needV = barNeeded(sd.sh, sd.ch)
+	sd.needH = barNeeded(sd.sw, sd.cw)
 	return sd
 }
 

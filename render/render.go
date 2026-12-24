@@ -288,7 +288,7 @@ func loadDoc(ctx context.Context, html, css string, o Options) (*onerender.Page,
 	if charset == "" {
 		charset = "utf-8"
 	}
-	doc, err := onehtml.ParseBytes([]byte(html), onehtml.WithEncoding(charset), onehtml.WithXML(o.XML))
+	doc, err := onehtml.ParseBytes([]byte(html), onehtml.WithEncoding(charset), onehtml.WithXML(o.XML), onehtml.WithScripting(o.Scripting))
 	if err != nil {
 		return nil, nil, fmt.Errorf("render: %w", err)
 	}

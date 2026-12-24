@@ -296,6 +296,7 @@ func (q *painter) paintSVG(f *Fragment, op *paintOp) {
 		return
 	}
 	q.l.SetNode(f.Node)
+	markup = q.withExternalUses(f.Node, markup)
 	markup = q.withExternalClipDefs(markup)
 	rect := g.cb
 	if z := st.effZoom(); z != 1 && !strings.Contains(asciiLower(markup[:min(len(markup), 1024)]), "viewbox=") {
@@ -1172,20 +1173,27 @@ func svgMaskRegion(t *Tree, mk NodeID, org Rect, uo [2]float64, zoom float64) Re
 	return Rect{org.X + x, org.Y + y, w, h}
 }
 
-// withExternalClipDefs adds to the markup of an inline svg the clipPath and
-// mask elements its url() references name but that live elsewhere in the
-// document, such as in a hidden svg of definitions (SVG 2 section 14.3: a
+// withExternalClipDefs adds to the markup of an inline svg what it refers to
+// elsewhere in the document, such as in a hidden svg of definitions: the
+// clipPath and mask elements its url() references name, and the elements of
+// other drawings its use elements name (SVG 2 sections 5.5 and 14.3: a
 // reference may name an element of the same document).
 func (q *painter) withExternalClipDefs(markup string) string {
 	var add strings.Builder
 	seen := map[string]bool{}
-	for from, n := 0, 0; n < 32; n++ {
-		i := strings.Index(markup[from:], "url(#")
+	for from, n := 0, 0; n < 64; n++ {
+		// A reference is url(#id) in a property, or the href of a use
+		// element (SVG 2 section 5.5.1).
+		i := strings.Index(markup[from:], "#")
 		if i < 0 {
 			break
 		}
-		i += from + len("url(#")
+		i += from + 1
 		from = i
+		use := strings.HasSuffix(markup[:i], ` href="#`)
+		if !use && !strings.HasSuffix(markup[:i], "url(#") {
+			continue
+		}
 		j := strings.IndexAny(markup[i:], ")\"'")
 		if j <= 0 {
 			continue
@@ -1201,7 +1209,7 @@ func (q *painter) withExternalClipDefs(markup string) string {
 		t := q.p.tree
 		for k := range t.nodes {
 			nd := &t.nodes[k]
-			if nd.removed || nd.kind != NodeElement || nd.tag != "clippath" && nd.tag != "mask" {
+			if nd.removed || nd.kind != NodeElement || !use && nd.tag != "clippath" && nd.tag != "mask" || use && !inSVG(t, NodeID(k)) {
 				continue
 			}
 			if v, ok := t.Attr(NodeID(k), "id"); !ok || v != id {
@@ -1223,6 +1231,16 @@ func (q *painter) withExternalClipDefs(markup string) string {
 		return markup
 	}
 	return markup[:end+1] + "<defs>" + add.String() + "</defs>" + markup[end+1:]
+}
+
+// inSVG reports whether the element id lies inside an svg element.
+func inSVG(t *Tree, id NodeID) bool {
+	for a, d := t.nodes[id].parent, 0; a != NoNode && d < 1<<12; a, d = t.nodes[a].parent, d+1 {
+		if t.nodes[a].tag == "svg" {
+			return true
+		}
+	}
+	return false
 }
 
 // svgOutermost reports whether the svg element id has no svg element above

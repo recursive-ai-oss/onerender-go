@@ -128,7 +128,14 @@ type Options struct {
 	// attributes say otherwise). The default, off, renders the canvas's
 	// fallback content in its place, as a browser with scripting disabled
 	// does (HTML Standard section 15.4.1).
+	// With it set, noscript elements are not rendered and the scripting media
+	// feature is enabled; without it the feature follows how the document was
+	// parsed. [Page.SetScripting] changes the option on a loaded page.
 	Scripting bool
+	// HostRunsInvokers says the host runs the activation behaviour of buttons
+	// with popovertarget or commandfor itself: a click on one dispatches its
+	// events as usual, and the page shows, hides and commands nothing.
+	HostRunsInvokers bool
 }
 
 // Resolver returns the bytes a url names: an image, a style sheet or a web
@@ -254,6 +261,11 @@ type Page struct {
 	quirks    bool        // the document is in quirks mode
 	lineQuirk bool        // quirks or limited-quirks mode: no strut for lines without text
 	paged     *pagedState // set while the document is paginated
+	// scriptingSet says SetScripting was called.
+	scriptingSet bool
+	// unitBars is the width and height the root element's own scrollbars take
+	// from the viewport units.
+	unitBars [2]float64
 	// unitVP, set while paginating, is the size viewport units resolve against.
 	unitVP *[2]float64
 	// mediaVP, set by a pagination and kept until the viewport is set again, is
@@ -289,6 +301,12 @@ type Page struct {
 	finSeq    uint32
 	keyBuf    []byte
 	styleOpts []onehtml.StyleOption
+	// propsAt is one past the place in styleOpts of the sheet that holds the
+	// properties of RegisterProperties, or zero.
+	propsAt int
+	// extSVG holds the files use elements refer to, ready to be written into
+	// a drawing.
+	extSVG map[string]string
 
 	nodeFrags [][]fragRect
 	indexed   bool // nodeFrags describes the current fragment tree
@@ -490,8 +508,20 @@ func (p *Page) styleContext() onehtml.StyleContext {
 		DevicePixelRatio: p.opts.DevicePixelRatio,
 	}
 	p.opts.mediaOf().styleMedia(&ctx)
+	// Off by default the feature follows how the document was parsed; a host
+	// that runs scripts, or has said it stopped, decides it.
+	switch {
+	case p.opts.Scripting:
+		ctx.Scripting = onehtml.ScriptingEnabled
+	case p.scriptingSet:
+		ctx.Scripting = onehtml.ScriptingNone
+	}
 	if len(p.opts.Environment) > 0 {
 		styleLists(&ctx).Environment = p.opts.Environment
+	}
+	if p.unitVP == nil && p.unitBars != [2]float64{} {
+		ctx.ViewportWidth, ctx.ViewportHeight = p.unitViewport()
+		ctx.MediaWidth, ctx.MediaHeight = p.opts.Width, p.opts.Height
 	}
 	if p.unitVP != nil {
 		// Viewport units and media queries keep the first page's size while a
@@ -572,6 +602,7 @@ func (p *Page) layout(ctx context.Context) error {
 		p.settleDetails()
 	}
 	p.mediaStyleFlush()
+	p.syncUnitBars()
 	p.inLayout = true
 	defer func() { p.inLayout = false }()
 	for pass := 0; ; pass++ {
@@ -817,8 +848,8 @@ func (p *Page) viewportScroll(f *Fragment, room barRoom, bars barSet, ox, oy Ove
 	}
 	sd.sh = math.Max(sd.ch, bottom-sd.cy)
 	sd.hiY = math.Max(0, sd.sh-sd.ch)
-	sd.needV = sd.sh > sd.ch+scrollEps
-	sd.needH = sd.sw > sd.cw+scrollEps
+	sd.needV = barNeeded(sd.sh, sd.ch)
+	sd.needH = barNeeded(sd.sw, sd.cw)
 	return sd
 }
 

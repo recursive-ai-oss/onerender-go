@@ -437,8 +437,6 @@ func (p *Page) touchLeave(from NodeID, e ptrEvent) {
 
 func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 	st := p.in()
-	// A press outside every frame takes focus back from a nested document.
-	p.blurFrames()
 	// an open popup takes the press first
 	st.justClosed = NoNode
 	if p.mediaMenuPress(in) {
@@ -537,6 +535,11 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 		e.detail = 0
 		p.fireMouse("contextmenu", t, e, true, true)
 		e.detail = count
+	}
+	if allowed {
+		// A press outside every frame takes focus back from a nested
+		// document, as part of the default action of mousedown.
+		p.blurFrames()
 	}
 	p.restyleInteraction()
 	if !allowed || in.Button != 0 {

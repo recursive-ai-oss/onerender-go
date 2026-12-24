@@ -227,6 +227,13 @@ func (p *Page) replacedInfoOf(id NodeID) *replacedInfo {
 		}
 		return &replacedInfo{w: 129, h: 16, hasW: true, hasH: true}
 	}
+	if t.nodes[id].tag == "video" {
+		// A frame the host gave with SetVideoFrame.
+		if slot := t.nodes[id].cd().canvas; slot != 0 {
+			w, h := p.imgs.list[slot-1].w, p.imgs.list[slot-1].h
+			return &replacedInfo{w: w, h: h, hasW: true, hasH: true, ratio: w / h}
+		}
+	}
 	if w, h, ok := p.mediaNatural(id); ok {
 		// A video the host reported a size for is that size (HTML Standard
 		// section 15.4.1: the video's intrinsic size).
