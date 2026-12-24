@@ -80,10 +80,8 @@ func (g *lostGen) node(depth int) string {
 	}
 }
 
-// boxAboveParent reports a box laid out above its parent's top. Nothing in
-// these documents asks for that: columns do it to some flex items and table
-// cells beside one that breaks, which is a fault of the continuous layout, so
-// such a document says nothing about printing.
+// boxAboveParent reports a box laid out above its parent's top, which nothing
+// in these documents asks for.
 func boxAboveParent(f *Fragment) bool {
 	for _, c := range f.Children {
 		if c.Kind == FragBox && c.Y < -0.5 || boxAboveParent(c) {
@@ -105,8 +103,8 @@ func layoutWords(t *testing.T, src string, w, h float64) map[string]bool {
 		t.Fatal(err)
 	}
 	out := map[string]bool{}
-	if boxAboveParent(p.Root()) {
-		return out
+	if !strings.Contains(src, ":-") && boxAboveParent(p.Root()) {
+		t.Errorf("a box above its parent's top\n%s", src)
 	}
 	for j := 0; j < l.Len(); j++ {
 		// What is above or left of the canvas is never seen.
@@ -226,5 +224,26 @@ func TestPagedAboveFirstPageKeepsBox(t *testing.T) {
 	}
 	if y != -30 || div.H != 60 {
 		t.Fatalf("box at %v, %v tall, want -30 and 60", y, div.H)
+	}
+}
+
+// Columns cut a box beside one that breaks where the column ends, and leave it
+// below its parent's top.
+func TestColumnsKeepBoxesBelowParentTop(t *testing.T) {
+	for _, c := range []struct{ name, body string }{
+		{"grid row with a clipping item",
+			`<div style="columns:2;height:150px"><div style="display:grid;grid-template-columns:1fr 1fr"><div style="overflow:hidden">w1</div><div style="height:280px"></div></div></div>`},
+		{"flex row with a clipping item",
+			`<div style="columns:3"><div style="display:flex"><div style="height:630px;display:flow-root">w4</div>w6</div></div>`},
+		{"table cells in columns",
+			`<div style="columns:3"><table><tbody><tr><td><div style="height:280px">w3</div></td><td><div style="columns:3"><div style="height:280px;break-inside:avoid"></div></div></td></tr><tr><td>w9</td></tr></tbody></table></div>`},
+		{"grid items beside a float item",
+			`<div style="columns:3"><div style="height:50px"><div style="height:90px"></div>w5</div><div style="display:grid;grid-template-columns:1fr 1fr;break-inside:avoid"><div style="height:90px"></div><div style="float:left"></div>w12</div></div>`},
+		{"footer taller than what a forced break leaves",
+			`<div style="columns:3"><table><tbody><tr><td rowspan="2"><div style="break-after:column"></div></td><td>w13</td></tr><tr><td>w14</td></tr></tbody><tfoot><tr><td><div style="height:340px"></div></td></tr></tfoot></table><div style="margin-bottom:200px"></div><div style="height:630px"></div><div style="height:280px"></div></div>`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			layoutWords(t, `<style>body{margin:0;font:10px/20px sans-serif}td{padding:0}table{border-spacing:0}</style>`+c.body, 300, 300)
+		})
 	}
 }
