@@ -47,6 +47,9 @@ type pageImage struct {
 type imageTable struct {
 	byURL map[string]ImageHandle
 	list  []pageImage
+	// free are slots that [Page.ResourceChanged] emptied, used again first so
+	// that a picture that changes often does not fill the table.
+	free []ImageHandle
 }
 
 const maxPageImages = 4096
@@ -74,7 +77,7 @@ func (p *Page) imageNamed(url string, stored bool) (h ImageHandle, nat naturalDi
 	if p.imgs.byURL == nil {
 		p.imgs.byURL = map[string]ImageHandle{}
 	}
-	if len(p.imgs.list) >= maxPageImages {
+	if len(p.imgs.free) == 0 && len(p.imgs.list) >= maxPageImages {
 		return 0, naturalDims{}, false
 	}
 	im := pageImage{url: url, stored: stored}
@@ -96,8 +99,18 @@ func (p *Page) imageNamed(url string, stored bool) (h ImageHandle, nat naturalDi
 	if im.nat.complete() {
 		im.w, im.h = im.nat.w, im.nat.h
 	}
-	p.imgs.list = append(p.imgs.list, im)
-	hd := ImageHandle(len(p.imgs.list))
+	var hd ImageHandle
+	if n := len(p.imgs.free); n > 0 {
+		hd, p.imgs.free = p.imgs.free[n-1], p.imgs.free[:n-1]
+		// A new version tells the display list that the handle's picture is
+		// another one.
+		p.canvasGen++
+		im.version = p.canvasGen
+		p.imgs.list[hd-1] = im
+	} else {
+		p.imgs.list = append(p.imgs.list, im)
+		hd = ImageHandle(len(p.imgs.list))
+	}
 	p.imgs.byURL[key] = hd
 	if im.anim != nil {
 		p.registerAnim(im.anim)

@@ -297,6 +297,9 @@ type Page struct {
 	finSeq    uint32
 	keyBuf    []byte
 	styleOpts []onehtml.StyleOption
+	// propsAt is one past the place in styleOpts of the sheet that holds the
+	// properties of RegisterProperties, or zero.
+	propsAt int
 
 	nodeFrags [][]fragRect
 	indexed   bool // nodeFrags describes the current fragment tree
