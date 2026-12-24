@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"sort"
@@ -195,6 +196,10 @@ type Fragmenter struct {
 	// flexLines says a row flex container with several items is in a columns
 	// strip.
 	flexLines bool
+	// aligned are the table cells of a pages strip whose content
+	// vertical-align moved, by top; alignedReach is the lowest bottom so far.
+	aligned      []span
+	alignedReach []float64
 }
 
 // Limits of the engine on hostile input.
@@ -1076,13 +1081,12 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 // inkTops lists, in order, the strip offsets where the lines and unbreakable
 // boxes under strip start: what a page shows by where it starts. Positioned
 // boxes the pages place themselves are left out.
-func inkTops(strip *Fragment, maxDepth int, hoisted map[*Fragment]bool) []float64 {
+func inkTops(strip *Fragment, maxDepth int, hoisted map[*Fragment]bool) (tops []float64, aligned []span) {
 	type item struct {
 		f     *Fragment
 		y     float64
 		depth int
 	}
-	var tops []float64
 	stack := []item{{strip, 0, 0}}
 	for len(stack) > 0 {
 		it := stack[len(stack)-1]
@@ -1095,13 +1099,27 @@ func inkTops(strip *Fragment, maxDepth int, hoisted map[*Fragment]bool) []float6
 			if c.H > 0 && (c.Kind == FragLine || c.Kind == FragBox && c.Box != nil && isMonolithicIn(c, FragmentPages)) {
 				tops = append(tops, y)
 			}
+			if c.cd().alignDY > 0 {
+				aligned = append(aligned, span{y, y + c.H})
+			}
 			if it.depth < maxDepth && len(c.Children) > 0 {
 				stack = append(stack, item{c, y, it.depth + 1})
 			}
 		}
 	}
 	slices.Sort(tops)
-	return tops
+	slices.SortFunc(aligned, func(a, b span) int { return cmp.Compare(a.top, b.top) })
+	return tops, aligned
+}
+
+// noteAligned records the aligned cells of the strip, for cutsAligned.
+func (fr *Fragmenter) noteAligned(aligned []span) {
+	fr.aligned, fr.alignedReach = aligned, make([]float64, len(aligned))
+	m := math.Inf(-1)
+	for i, a := range aligned {
+		m = math.Max(m, a.bottom)
+		fr.alignedReach[i] = m
+	}
 }
 
 // keepInk narrows the space each break point drops to what holds nothing: a
@@ -3350,11 +3368,6 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		if cb <= lo+fragEps || ct >= hi-fragEps {
 			continue
 		}
-		if kind == FragmentPages && c.cd().alignDY != 0 && (ct < lo-fragEps || cb > hi+fragEps) {
-			// A cell the pages cut shows its content from its top, wherever
-			// vertical-align would put it in one piece (observed in browsers).
-			c = unaligned(c)
-		}
 		p := new(Fragment)
 		*p = *c
 		c.shared = true
@@ -3784,22 +3797,76 @@ func subtreeReach(f *Fragment, maxDepth int) float64 {
 	return r
 }
 
-// unaligned returns a copy of the table cell c with its content at its top.
-func unaligned(c *Fragment) *Fragment {
-	u := new(Fragment)
-	*u = *c
-	c.shared = true
-	u.kids = nil
-	u.Children = make([]*Fragment, len(c.Children))
-	for i, k := range c.Children {
-		m := new(Fragment)
-		*m = *k
-		k.shared = true
-		m.Y -= c.cd().alignDY
-		m.parent = u
-		u.Children[i] = m
+// cutsAligned reports whether a cut at strip offset y falls inside a table
+// cell whose content vertical-align moved down.
+func (fr *Fragmenter) cutsAligned(y float64) bool {
+	i := sort.Search(len(fr.aligned), func(i int) bool { return fr.aligned[i].top >= y-fragEps })
+	for i--; i >= 0 && fr.alignedReach[i] > y+fragEps; i-- {
+		if fr.aligned[i].bottom > y+fragEps {
+			return true
+		}
 	}
-	return u
+	return false
+}
+
+// unalignCells returns strip with the content of the cells a cut at y falls
+// inside at their tops, which is where pages show the content of a cell they
+// cut, wherever vertical-align would put it in one piece (observed in
+// browsers). Breaks are then found in the content as it will show. Only what
+// changes is copied.
+func unalignCells(f *Fragment, y float64, maxDepth int) *Fragment {
+	var kids []*Fragment
+	for i, c := range f.Children {
+		ct := y - c.Y
+		if maxDepth <= 0 || c.Kind != FragBox && c.Kind != FragColumn || ct <= fragEps || ct >= pageReach(c, maxDepth)-fragEps {
+			continue
+		}
+		n := unalignCells(c, ct, maxDepth-1)
+		if dy := c.cd().alignDY; dy > 0 && ct < c.H-fragEps {
+			if n == c {
+				n = cellCopy(c)
+			}
+			n.cdw().alignDY = 0
+			for j, k := range n.Children {
+				m := cellCopy(k)
+				m.Y -= dy
+				m.parent = n
+				n.Children[j] = m
+			}
+		}
+		if n != c {
+			if kids == nil {
+				kids = slices.Clone(f.Children)
+			}
+			kids[i] = n
+		}
+	}
+	if kids == nil {
+		return f
+	}
+	p := cellCopy(f)
+	p.Children = kids
+	for _, k := range kids {
+		if !k.shared {
+			k.parent = p
+		}
+	}
+	return p
+}
+
+// cellCopy returns a copy of f, with a list of children of its own, that
+// may be changed.
+func cellCopy(f *Fragment) *Fragment {
+	p := new(Fragment)
+	*p = *f
+	f.shared, p.shared = true, false
+	p.kids, p.ownKids, p.ovfOK = nil, false, false
+	p.Children = slices.Clone(f.Children)
+	if p.cold != nil {
+		c := p.cdw()
+		c.reachOK, c.preachOK = false, false
+	}
+	return p
 }
 
 func floatPieceOf(f *Fragment) bool {

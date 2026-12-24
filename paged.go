@@ -870,6 +870,7 @@ func (pg *paginator) run() {
 		}
 		fr = pg.collect(strip)
 	}
+	unaligned := 0
 	for {
 		h := pg.blockSize(pb.Area)
 		if len(pages) == 0 {
@@ -895,6 +896,24 @@ func (pg *paginator) run() {
 			}
 			strip = ns
 			pg.pushed = append(pg.pushed, limit)
+			fr = pg.collect(strip)
+			for _, y := range pg.pushed {
+				fr.addForced(y)
+			}
+			cut, next, done, cur2 = fr.nextCursor(start, h, len(pages) >= pg.opts.MaxPages-1, -1)
+		}
+		for !pg.stopped() && !done && unaligned < maxUnalignPasses && fr.cutsAligned(cut.End) {
+			ns := unalignCells(strip, cut.End, p.limits.MaxBoxDepth)
+			if ns == strip {
+				break
+			}
+			unaligned++
+			for i := range pages {
+				if pages[i].strip == strip {
+					pages[i].strip = ns
+				}
+			}
+			strip = ns
 			fr = pg.collect(strip)
 			for _, y := range pg.pushed {
 				fr.addForced(y)
@@ -1121,6 +1140,10 @@ func highestTop(strip *Fragment, maxDepth int) float64 {
 	}
 	return top
 }
+
+// maxUnalignPasses bounds how often one pagination finds its breaks again for
+// cells a page cuts; past it a cut cell keeps its alignment.
+const maxUnalignPasses = 256
 
 // contentRoom is the block size of page i for the strip it shows: the root's
 // offset comes out of the first one.
@@ -1587,7 +1610,9 @@ func (pg *paginator) collect(strip *Fragment) *Fragmenter {
 	ext, content := fragmentExtents(strip, pg.p.limits.MaxBoxDepth, hoisted)
 	fr.contentEnd, fr.sliceOverflow = math.Max(content, ext), true
 	fr.collectFloats(strip, pg.p.limits.MaxBoxDepth)
-	fr.keepInk(inkTops(strip, pg.p.limits.MaxBoxDepth, hoisted))
+	tops, aligned := inkTops(strip, pg.p.limits.MaxBoxDepth, hoisted)
+	fr.keepInk(tops)
+	fr.noteAligned(aligned)
 	bsize, bmin := pg.blockProps(strip.Box)
 	if b := strip.Box; b != nil && b.Style.Display == DisplayBlock && bsize.IsAuto() && (bmin.IsAuto() || bmin.Px == 0) &&
 		strip.padT+strip.contH >= strip.H-fragEps && fr.contentEnd > 0 && fr.contentEnd < fr.length-fragEps {
