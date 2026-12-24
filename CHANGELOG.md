@@ -21,6 +21,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - `flex-wrap: balance` with three or more lines gives earlier lines the extra items, as browsers do, where one line could be left far shorter than the rest.
 - A table row is no longer made taller by a cell that is shorter than the baseline of its overflowing content.
 - A fixed table layout scales percentage columns that do not fit beside the length columns, and gives spare width to the length columns, as browsers do.
+- The `align` attribute of `div`, `tr` and row groups moves block children as it does in browsers, and `-webkit-left` and `-webkit-center` do so in right-to-left containers too.
 - A press outside a frame that holds focus moves focus back after `pointerdown` and `mousedown`, not before, and not at all when `mousedown` is canceled.
 - A click on a `summary` whose listeners remove it, move it out of its `details` or put another summary before it no longer opens or closes that `details` element: whether it is still the summary is asked after the listeners have run.
 

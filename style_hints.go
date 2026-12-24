@@ -400,8 +400,18 @@ func fixWebkitAlign(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles 
 		set(WebkitAlignCenter)
 		return
 	}
-	if name := n.Name(); name == "td" || name == "th" {
-		if v, ok := n.Get("align"); ok && !authorSets(styles, n, propIs("text-align")) {
+	// The align attribute of a division and of a table's rows and row groups
+	// maps to the same keywords (HTML Standard sections 15.3.3 and 15.3.10).
+	switch n.Name() {
+	case "td", "th", "tr", "tbody", "thead", "tfoot", "div":
+		v, ok := n.Get("align")
+		// A cell takes the alignment of its row or row group as its own.
+		if name := n.Name(); name == "td" || name == "th" {
+			for a, i := n.Parent(), 0; !ok && i < 2 && a.Valid() && a.Kind() == onehtml.ElementNode; a, i = a.Parent(), i+1 {
+				v, ok = a.Get("align")
+			}
+		}
+		if ok && !authorSets(styles, n, propIs("text-align")) {
 			switch asciiLower(trimSpace(v)) {
 			case "left":
 				set(WebkitAlignLeft)
@@ -421,6 +431,21 @@ func fixWebkitAlign(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles 
 		set(parent.WebkitAlign)
 		st.WebkitOwn = false
 	}
+}
+
+// webkitShiftRTL is webkitShift in a right-to-left container, where a box
+// starts at the right: the keyword moves it back towards the left.
+func webkitShiftRTL(parent *Box, e *edgeSet, free float64) float64 {
+	if parent == nil || parent.Style == nil || !parent.Style.WebkitOwn || free <= 0 || e.mlAuto || e.mrAuto {
+		return 0
+	}
+	switch parent.Style.WebkitAlign {
+	case WebkitAlignCenter:
+		return -free / 2
+	case WebkitAlignLeft:
+		return -free
+	}
+	return 0
 }
 
 // webkitShift returns how far a block-level box moves in the free space of

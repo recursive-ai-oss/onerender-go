@@ -842,6 +842,9 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 		// absorbs the difference (CSS 2.2 section 10.3.3).
 		if in.dir == DirectionRTL {
 			ml += free
+			if !in.shrink && !st.Flex.JustifySelf.sizesToContent() {
+				ml += webkitShiftRTL(b.Parent, e, free)
+			}
 		} else if !in.shrink && !st.Flex.JustifySelf.sizesToContent() {
 			// justify-self takes over from a -webkit- text-align keyword.
 			ml += webkitShift(b.Parent, e, free)
