@@ -469,7 +469,10 @@ type fragCold struct {
 	// carries on here.
 	reach   float64
 	reachOK bool
-	ghost   bool
+	// preach is reach as pages see it, columns included (see pageReach).
+	preach   float64
+	preachOK bool
+	ghost    bool
 	// fillCut says a box whose size a break shortened (it hung out of its
 	// parent and the fragmentainer it started in had room left) still fills
 	// that fragmentainer to its end where it is cut.

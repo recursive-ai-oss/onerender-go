@@ -1529,6 +1529,7 @@ func (pg *paginator) collect(strip *Fragment) *Fragmenter {
 	ext, content := fragmentExtents(strip, pg.p.limits.MaxBoxDepth, hoisted)
 	fr.contentEnd, fr.sliceOverflow = math.Max(content, ext), true
 	fr.collectFloats(strip, pg.p.limits.MaxBoxDepth)
+	fr.keepInk(inkTops(strip, pg.p.limits.MaxBoxDepth, hoisted))
 	bsize, bmin := pg.blockProps(strip.Box)
 	if b := strip.Box; b != nil && b.Style.Display == DisplayBlock && bsize.IsAuto() && (bmin.IsAuto() || bmin.Px == 0) &&
 		strip.padT+strip.contH >= strip.H-fragEps && fr.contentEnd > 0 && fr.contentEnd < fr.length-fragEps {
@@ -1567,7 +1568,8 @@ func fragmentExtents(strip *Fragment, maxDepth int, hoisted map[*Fragment]bool) 
 				content = y + c.H
 			}
 			if c.Kind != FragBox || c.Box == nil {
-				if c.Kind == FragLine && it.depth < maxDepth {
+				// Lines and columns hold what may hang below every box.
+				if (c.Kind == FragLine || c.Kind == FragColumn) && it.depth < maxDepth {
 					stack = append(stack, item{c, y, it.depth + 1, it.clip})
 				}
 				continue
