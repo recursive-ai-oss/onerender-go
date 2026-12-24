@@ -469,6 +469,12 @@ type fragCold struct {
 	// carries on here.
 	reach   float64
 	reachOK bool
+	// preach is reach as pages see it, columns included (see pageReach).
+	preach   float64
+	preachOK bool
+	// alignDY is how far the alignment of a table cell moved its content down,
+	// which pages take back where they cut the cell.
+	alignDY float64
 	ghost   bool
 	// fillCut says a box whose size a break shortened (it hung out of its
 	// parent and the fragmentainer it started in had room left) still fills

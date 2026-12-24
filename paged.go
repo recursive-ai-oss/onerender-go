@@ -870,6 +870,7 @@ func (pg *paginator) run() {
 		}
 		fr = pg.collect(strip)
 	}
+	strip, fr = pg.unalignCut(strip, fr, pg.blockSize(pb.Area))
 	for {
 		h := pg.blockSize(pb.Area)
 		if len(pages) == 0 {
@@ -949,6 +950,7 @@ func (pg *paginator) run() {
 			}
 			stripW = pg.inlineSize(pb.Area)
 			fr = pg.collect(strip)
+			strip, fr = pg.unalignCut(strip, fr, pg.blockSize(pb.Area))
 			pg.pushed = nil
 			next = pg.resolveAnchors(strip, anchors, next)
 			cursor = -1
@@ -1041,7 +1043,15 @@ func (pg *paginator) run() {
 		sh.Children = nil
 		if !pc.blank {
 			var grow float64
-			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pg.blockSize(pc.pb.Area), p.limits.MaxBoxDepth, 0, FragmentPages, cutEnds[:i], sliceEnv{page: pg.contentRoom(pc.pb, pc.strip, i), in: pc.cut.Carry, out: pc.cut.CarryOut, hoisted: pg.absOf[pc.strip].set(), pages: ranges[pc.strip]})
+			lo, in := pc.cut.Start, pc.cut.Carry
+			if i == 0 {
+				// Nothing comes before the first page: what a negative margin
+				// pulls above its top is still part of it.
+				if top := highestTop(pc.strip, p.limits.MaxBoxDepth, pg.forcedOf[pc.strip]); top < lo {
+					lo, in = top, top
+				}
+			}
+			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, lo, pc.cut.End, pc.cut.Start+pg.blockSize(pc.pb.Area), p.limits.MaxBoxDepth, 0, FragmentPages, cutEnds[:i], sliceEnv{page: pg.contentRoom(pc.pb, pc.strip, i), in: in, out: pc.cut.CarryOut, hoisted: pg.absOf[pc.strip].set(), pages: ranges[pc.strip]})
 			sh.H = math.Max(0, math.Min(pc.cut.End, pc.strip.H)-pc.cut.Start) + grow
 			sh.Continued = pc.cut.End < pc.strip.H-fragEps
 			sh.Resumed = pc.cut.Start > fragEps
@@ -1086,6 +1096,80 @@ func (pg *paginator) run() {
 		pg.doc.Pages = append(pg.doc.Pages, pc.pb)
 	}
 	pg.decorate()
+}
+
+// highestTop is the offset in strip of the highest box or line under it, or 0
+// when none is above its top. A box that a forced break starts a page with is
+// left to its page and the one before (see underflowToPrevious).
+func highestTop(strip *Fragment, maxDepth int, forced []BreakPoint) float64 {
+	later := make(map[*Box]bool, len(forced))
+	for _, bp := range forced {
+		later[bp.lb] = true
+	}
+	type item struct {
+		f     *Fragment
+		y     float64
+		depth int
+	}
+	top := 0.0
+	stack := []item{{strip, 0, 0}}
+	for len(stack) > 0 {
+		it := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, c := range it.f.Children {
+			if c.Box != nil && later[c.Box] {
+				continue
+			}
+			y := it.y + c.Y
+			if c.Kind == FragBox || c.Kind == FragLine {
+				top = math.Min(top, y)
+			}
+			if it.depth < maxDepth && len(c.Children) > 0 {
+				stack = append(stack, item{c, y, it.depth + 1})
+			}
+		}
+	}
+	return top
+}
+
+// maxUnalignPasses bounds how often the breaks of one strip are found again
+// for the cells they cut.
+const maxUnalignPasses = 3
+
+// unalignCut puts the content of every table cell the page breaks cut at the
+// cell's top, which is where browsers print it wherever vertical-align would
+// put it in one piece, and finds the breaks again in the content as it will
+// show. The breaks of all the pages are tried at once, taking each page to be
+// h tall, so that a long table costs no more passes than a short one.
+func (pg *paginator) unalignCut(strip *Fragment, fr *Fragmenter, h float64) (*Fragment, *Fragmenter) {
+	for pass := 0; pass < maxUnalignPasses && len(fr.aligned) > 0; pass++ {
+		var ys []float64
+		start, cursor := 0.0, -1
+		for n := 0; n < pg.opts.MaxPages && !pg.stopped(); n++ {
+			room := h
+			if n == 0 {
+				room -= strip.Y
+			}
+			cut, next, done, cur := fr.nextCursor(start, room, false, cursor)
+			if done {
+				break
+			}
+			if fr.cutsAligned(cut.End) {
+				ys = append(ys, cut.End)
+			}
+			start, cursor = next, cur
+		}
+		if len(ys) == 0 {
+			break
+		}
+		slices.Sort(ys)
+		ns := unalignCells(strip, 0, ys, pg.p.limits.MaxBoxDepth)
+		if ns == strip {
+			break
+		}
+		strip, fr = ns, pg.collect(ns)
+	}
+	return strip, fr
 }
 
 // contentRoom is the block size of page i for the strip it shows: the root's
@@ -1261,9 +1345,11 @@ func (d *PagedDocument) index() {
 			stack = stack[:len(stack)-1]
 			f := it.f
 			x, y := it.ox+f.X, it.oy+f.Y
-			if f.Node != NoNode && !f.cd().ghost && (f.Kind == FragBox || f.Kind == FragInline) && f.W > 0 && f.H > 0 {
-				// The box of a table is the grid between its captions.
-				r := Rect{x, y + f.cd().capT, f.W, math.Max(0, f.H-f.cd().capT-f.cd().capB)}
+			if r, ok := rowCellsRect(f, x, y); f.Node != NoNode && (ok || !f.cd().ghost && (f.Kind == FragBox || f.Kind == FragInline) && f.W > 0 && f.H > 0) {
+				if !ok {
+					// The box of a table is the grid between its captions.
+					r = Rect{x, y + f.cd().capT, f.W, math.Max(0, f.H-f.cd().capT-f.cd().capB)}
+				}
 				if u, ok := union[f.Node]; ok {
 					r = unionRect(u, r)
 				} else {
@@ -1279,6 +1365,28 @@ func (d *PagedDocument) index() {
 			d.frags[id] = append(d.frags[id], PageFragment{Page: pb.Index, Box: union[id]})
 		}
 	}
+}
+
+// rowCellsRect is the box of a table row on a page: what the pieces of its
+// cells cover, f being at x, y. A cell that spans rows carries on with its own
+// row, which may have no height of its own left there, and the rows beside it
+// do not reach under it (observed in browsers). ok is false when f is no row
+// or has no cell to show.
+func rowCellsRect(f *Fragment, x, y float64) (r Rect, ok bool) {
+	if f.Kind != FragBox || f.Box == nil || f.Box.Style.Display != DisplayTableRow {
+		return r, false
+	}
+	for _, c := range f.Children {
+		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow || c.cd().ghost || c.W <= 0 || c.H <= 0 {
+			continue
+		}
+		cr := Rect{x + c.X, y + c.Y, c.W, c.H}
+		if ok {
+			cr = unionRect(r, cr)
+		}
+		r, ok = cr, true
+	}
+	return r, ok
 }
 
 // decorate numbers the pages, evaluates string-set assignments and builds
@@ -1529,6 +1637,9 @@ func (pg *paginator) collect(strip *Fragment) *Fragmenter {
 	ext, content := fragmentExtents(strip, pg.p.limits.MaxBoxDepth, hoisted)
 	fr.contentEnd, fr.sliceOverflow = math.Max(content, ext), true
 	fr.collectFloats(strip, pg.p.limits.MaxBoxDepth)
+	tops, aligned := inkTops(strip, pg.p.limits.MaxBoxDepth, hoisted)
+	fr.keepInk(tops)
+	fr.noteAligned(aligned)
 	bsize, bmin := pg.blockProps(strip.Box)
 	if b := strip.Box; b != nil && b.Style.Display == DisplayBlock && bsize.IsAuto() && (bmin.IsAuto() || bmin.Px == 0) &&
 		strip.padT+strip.contH >= strip.H-fragEps && fr.contentEnd > 0 && fr.contentEnd < fr.length-fragEps {
@@ -1567,7 +1678,8 @@ func fragmentExtents(strip *Fragment, maxDepth int, hoisted map[*Fragment]bool) 
 				content = y + c.H
 			}
 			if c.Kind != FragBox || c.Box == nil {
-				if c.Kind == FragLine && it.depth < maxDepth {
+				// Lines and columns hold what may hang below every box.
+				if (c.Kind == FragLine || c.Kind == FragColumn) && it.depth < maxDepth {
 					stack = append(stack, item{c, y, it.depth + 1, it.clip})
 				}
 				continue
@@ -1583,7 +1695,7 @@ func fragmentExtents(strip *Fragment, maxDepth int, hoisted map[*Fragment]bool) 
 				}
 			}
 			if it.depth < maxDepth && st.Position != PositionFixed {
-				clip := it.clip || st.OverflowX != OverflowVisible || st.OverflowY != OverflowVisible
+				clip := it.clip || st.OverflowX != OverflowVisible || st.OverflowY != OverflowVisible || st.Contain&ContainPaint != 0
 				stack = append(stack, item{c, y, it.depth + 1, clip})
 			}
 		}

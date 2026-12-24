@@ -535,3 +535,25 @@ func TestPagedRepeatedFooterKeepsSpacing(t *testing.T) {
 	}
 	t.Error("no footer on the first page")
 }
+
+// A thead or tfoot whose break-inside is declared auto does not repeat, as in
+// browsers, whose style sheet gives the two break-inside: avoid; revert goes
+// back to that.
+func TestPagedBreakableGroupDoesNotRepeat(t *testing.T) {
+	for _, c := range []struct {
+		css     string
+		repeats bool
+	}{
+		{"", true},
+		{"thead{break-inside:avoid}", true},
+		{"thead{break-inside:auto}", false},
+		{"thead{page-break-inside:auto}", false},
+		{"thead{break-inside:initial}", false},
+		{"thead{break-inside:revert}", true},
+	} {
+		got := checkRepeatPages(t, "<style>"+c.css+"</style>"+repeatTable("", 40, 0, 900), 8, "whead", "wbody")
+		if rep := len(got["whead"]) > 1; rep != c.repeats {
+			t.Errorf("%q: header on pages %v, repeats %v", c.css, got["whead"], c.repeats)
+		}
+	}
+}

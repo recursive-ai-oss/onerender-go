@@ -1055,6 +1055,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			}
 			cf.X, cf.Y, cf.W, cf.H = cx-rowsX0+rx, ry, cw, H
 			cf.cdw().relShiftX, cf.cdw().relShiftY = rx, ry
+			cf.cdw().alignDY = dy
 			cf.contH = math.Max(0, H-(cl.nat.H-cl.nat.ContH))
 			cl.placed = false
 			if mm := cb0.cd().tmemo; mm != nil && mm.valid {

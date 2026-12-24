@@ -14,7 +14,7 @@ import (
 // Every case puts red content in a box that clips it, on 240 by 200 px
 // pages, and says where on the pages stacked one under another red may show:
 // the rows from top up to bottom, between left and right. Scroll containers
-// and clamped boxes are not cut: the whole box moves to the second page.
+// are cut like any box on paper, as in browsers.
 func TestClippedBoxPiecesEndWhereTheBoxDoes(t *testing.T) {
 	const red = `<div style="background:#f00;height:900px"></div>`
 	box := func(lead, height, style, content string) string {
@@ -28,8 +28,8 @@ func TestClippedBoxPiecesEndWhereTheBoxDoes(t *testing.T) {
 		gap [2]int
 	}{
 		{"hidden", box("150px", "100px", "overflow:hidden", red), 0, 150, 240, 250, [2]int{}},
-		{"auto", box("150px", "100px", "overflow:auto", red), 0, 200, 240, 300, [2]int{}},
-		{"scroll", box("150px", "100px", "overflow:scroll", red), 0, 200, 240, 300, [2]int{}},
+		{"auto", box("150px", "100px", "overflow:auto", red), 0, 150, 240, 250, [2]int{}},
+		{"scroll", box("150px", "100px", "overflow:scroll", red), 0, 150, 240, 250, [2]int{}},
 		{"hidden three pages", box("150px", "300px", "overflow:hidden", red), 0, 150, 240, 450, [2]int{}},
 		{"clip three pages", box("150px", "300px", "overflow:clip", red), 0, 150, 240, 450, [2]int{}},
 		{"contain paint three pages", box("150px", "300px", "contain:paint", red), 0, 150, 240, 450, [2]int{}},

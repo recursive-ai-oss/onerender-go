@@ -10,6 +10,20 @@ All notable changes to this module are documented here. The format follows [Keep
 - A button or `summary` does nothing when its click listeners move the clicked node elsewhere or under interactive content; removing the node changes nothing. A label asks after the listeners whether interactive content is between the clicked node and itself, so a link that gains or loses its `href` counts as it then is.
 - A control that a click listener turns into a checkbox or radio button sends no `input` or `change`.
 - Enter, F4 and Alt with Up or Down open a closed drop-down, as Space already did; Left and Right change its value; the release of a key that opened it stays with the list and no `keyup` reaches the page. A host with a select picker is asked for these keys too.
+- Printing no longer loses text that overflows or hangs below a box: the
+  content of floats, boxes taller than a page inside columns, floats beside the
+  space a page break drops, and tables inside floats that repeat their header.
+- A forced page break near a box that reaches past it no longer repeats until
+  the page limit.
+- A `thead` or `tfoot` with `break-inside: auto` is no longer repeated on every
+  page, as in browsers.
+- What a negative margin pulls above the top of the first page is no longer cut
+  from the page's boxes.
+- A table cell cut by a page break shows its content from its top, and a cell
+  spanning rows carries on with its row. `PagedDocument.Fragments` gives a
+  table row the area its cells cover on each page.
+- On paper a box with `overflow: auto` or `scroll` breaks across pages like any
+  box, and what `contain: paint` clips no longer adds blank pages.
 
 ### Changed
 - Requires onepdf 1.0.3.
