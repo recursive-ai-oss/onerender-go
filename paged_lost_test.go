@@ -171,6 +171,8 @@ func TestPagedNoTextLost(t *testing.T) {
 // Each of these once lost a word of text in print.
 func TestPagedTextOnceLost(t *testing.T) {
 	for _, c := range []struct{ name, body string }{
+		{"float pulled above the first page",
+			`<div style="float:left;margin-top:-10px;height:60px">w1</div><div>w2</div>`},
 		{"float content past a box that ends with the page",
 			`<div style="float:left"><div style="height:340px"></div>w1</div>`},
 		{"overflow of a box inside a float",

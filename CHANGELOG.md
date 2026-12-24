@@ -15,6 +15,11 @@ All notable changes to this module are documented here. The format follows [Keep
   page, as in browsers.
 - What a negative margin pulls above the top of the first page is no longer cut
   from the page's boxes.
+- A table cell cut by a page break shows its content from its top, and a cell
+  spanning rows carries on with its row. `PagedDocument.Fragments` gives a
+  table row the area its cells cover on each page.
+- On paper a box with `overflow: auto` or `scroll` breaks across pages like any
+  box, and what `contain: paint` clips no longer adds blank pages.
 
 ## 1.6.0 - 2026-12-24
 

@@ -1295,9 +1295,11 @@ func (d *PagedDocument) index() {
 			stack = stack[:len(stack)-1]
 			f := it.f
 			x, y := it.ox+f.X, it.oy+f.Y
-			if f.Node != NoNode && !f.cd().ghost && (f.Kind == FragBox || f.Kind == FragInline) && f.W > 0 && f.H > 0 {
-				// The box of a table is the grid between its captions.
-				r := Rect{x, y + f.cd().capT, f.W, math.Max(0, f.H-f.cd().capT-f.cd().capB)}
+			if r, ok := rowCellsRect(f, x, y); f.Node != NoNode && (ok || !f.cd().ghost && (f.Kind == FragBox || f.Kind == FragInline) && f.W > 0 && f.H > 0) {
+				if !ok {
+					// The box of a table is the grid between its captions.
+					r = Rect{x, y + f.cd().capT, f.W, math.Max(0, f.H-f.cd().capT-f.cd().capB)}
+				}
 				if u, ok := union[f.Node]; ok {
 					r = unionRect(u, r)
 				} else {
@@ -1313,6 +1315,28 @@ func (d *PagedDocument) index() {
 			d.frags[id] = append(d.frags[id], PageFragment{Page: pb.Index, Box: union[id]})
 		}
 	}
+}
+
+// rowCellsRect is the box of a table row on a page: what the pieces of its
+// cells cover, f being at x, y. A cell that spans rows carries on with its own
+// row, which may have no height of its own left there, and the rows beside it
+// do not reach under it (observed in browsers). ok is false when f is no row
+// or has no cell to show.
+func rowCellsRect(f *Fragment, x, y float64) (r Rect, ok bool) {
+	if f.Kind != FragBox || f.Box == nil || f.Box.Style.Display != DisplayTableRow {
+		return r, false
+	}
+	for _, c := range f.Children {
+		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow || c.cd().ghost || c.W <= 0 || c.H <= 0 {
+			continue
+		}
+		cr := Rect{x + c.X, y + c.Y, c.W, c.H}
+		if ok {
+			cr = unionRect(r, cr)
+		}
+		r, ok = cr, true
+	}
+	return r, ok
 }
 
 // decorate numbers the pages, evaluates string-set assignments and builds
@@ -1619,7 +1643,7 @@ func fragmentExtents(strip *Fragment, maxDepth int, hoisted map[*Fragment]bool) 
 				}
 			}
 			if it.depth < maxDepth && st.Position != PositionFixed {
-				clip := it.clip || st.OverflowX != OverflowVisible || st.OverflowY != OverflowVisible
+				clip := it.clip || st.OverflowX != OverflowVisible || st.OverflowY != OverflowVisible || st.Contain&ContainPaint != 0
 				stack = append(stack, item{c, y, it.depth + 1, clip})
 			}
 		}

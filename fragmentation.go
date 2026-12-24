@@ -227,7 +227,7 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 	}
 	st := b.Style
 	scroll := func(o Overflow) bool {
-		return o != OverflowVisible && o != OverflowClip && (kind != FragmentPages || o != OverflowHidden)
+		return o != OverflowVisible && o != OverflowClip && kind != FragmentPages
 	}
 	// overflow does not apply to table rows and row groups (CSS 2.2 section
 	// 11.1.1), so they stay breakable whatever it says.
@@ -3295,13 +3295,16 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			if hang := ct + reachIn(c, maxDepth, kind); hang > cb+fragEps && hang > carry.pages[max(k, 0)].fill+fragEps {
 				k = len(carry.pages)
 			}
+			if k < 0 && carry.pages[0].lo < fragEps {
+				k = 0 // nothing comes before the first page
+			}
 			if k < 0 && cb+mb-(ct-mt) <= carry.pages[0].fill-carry.pages[0].lo+fragEps {
 				// It began on a page before the first this strip has, and
 				// fitted there.
 				continue
 			}
 			if k >= 0 && k < len(carry.pages) && cb+mb <= carry.pages[k].fill+fragEps {
-				if math.Abs(carry.pages[k].lo-lo) < fragEps {
+				if math.Abs(carry.pages[k].lo-math.Max(lo, 0)) < fragEps || k == 0 && lo < 0 {
 					cc := copyFragment(c)
 					cc.Y = ct - cloneTop + down
 					cc.settleRel()
@@ -3346,6 +3349,11 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		}
 		if cb <= lo+fragEps || ct >= hi-fragEps {
 			continue
+		}
+		if kind == FragmentPages && c.cd().alignDY != 0 && (ct < lo-fragEps || cb > hi+fragEps) {
+			// A cell the pages cut shows its content from its top, wherever
+			// vertical-align would put it in one piece (observed in browsers).
+			c = unaligned(c)
 		}
 		p := new(Fragment)
 		*p = *c
@@ -3776,6 +3784,24 @@ func subtreeReach(f *Fragment, maxDepth int) float64 {
 	return r
 }
 
+// unaligned returns a copy of the table cell c with its content at its top.
+func unaligned(c *Fragment) *Fragment {
+	u := new(Fragment)
+	*u = *c
+	c.shared = true
+	u.kids = nil
+	u.Children = make([]*Fragment, len(c.Children))
+	for i, k := range c.Children {
+		m := new(Fragment)
+		*m = *k
+		k.shared = true
+		m.Y -= c.cd().alignDY
+		m.parent = u
+		u.Children[i] = m
+	}
+	return u
+}
+
 func floatPieceOf(f *Fragment) bool {
 	return f.Box.Style.Float != FloatNone && f.Box.Style.Position != PositionAbsolute
 }
@@ -3794,7 +3820,7 @@ func pageReach(f *Fragment, maxDepth int) float64 {
 		return f.cd().preach
 	}
 	r := math.Max(f.H, 0)
-	if maxDepth > 0 && !(f.Box != nil && f.Box.Style.OverflowY != OverflowVisible && f.Kind != FragColumn) {
+	if maxDepth > 0 && !(f.Box != nil && (f.Box.Style.OverflowY != OverflowVisible || f.Box.Style.Contain&ContainPaint != 0) && f.Kind != FragColumn) {
 		for _, c := range f.Children {
 			if c.Kind != FragBox && c.Kind != FragLine && c.Kind != FragColumn {
 				continue
