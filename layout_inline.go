@@ -301,7 +301,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		vs.VerticalAlign = overlay.VerticalAlign
 		vs.Paint, vs.BackgroundColor = PaintStyle{}, Color{}
 		vb := &Box{Kind: BoxInline, Style: &vs, Node: NoNode, firstWrap: true}
-		pa.items = append(pa.items, item{kind: itOpen, box: vb, st: &vs, parent: -1})
+		pa.items = append(roomForMany(pa.items), item{kind: itOpen, box: vb, st: &vs, parent: -1})
 		openItems = append(openItems, len(pa.items)-1)
 	}
 	if b.Style.Bidi == UnicodeBidiPlaintext {
@@ -389,7 +389,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 					// The terminating PDI is the last control closeCtl wrote.
 					cl.ctl = len(pa.ps) - 3 + 1
 				}
-				pa.items = append(pa.items, cl)
+				pa.items = append(roomForMany(pa.items), cl)
 				openItems = openItems[:len(openItems)-1]
 			}
 			stack = stack[:len(stack)-1]
@@ -410,7 +410,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			if ch.Style.Float != FloatNone {
 				kind = itFloat
 			}
-			pa.items = append(pa.items, item{kind: kind, box: ch, st: ch.Style, parent: parentItem()})
+			pa.items = append(roomForMany(pa.items), item{kind: kind, box: ch, st: ch.Style, parent: parentItem()})
 		case ch.Kind == BoxText:
 			st := styleFor(ch)
 			pl0, ps0 := prevLetter, prevSpace
@@ -454,7 +454,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 						break
 					}
 				}
-				pa.items = append(pa.items, item{kind: itText, box: ch, st: st, s: start, e: len(pa.ps), collapsible: coll, prevLetter: pl0, prevSpace: ps0, parent: parentItem()})
+				pa.items = append(roomForMany(pa.items), item{kind: itText, box: ch, st: st, s: start, e: len(pa.ps), collapsible: coll, prevLetter: pl0, prevSpace: ps0, parent: parentItem()})
 			}
 			if len(pa.ps) == start && letterPending {
 				blankBefore = true
@@ -467,14 +467,14 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			// section 2.1).
 			prevLetter = false
 			letterPending = false
-			pa.items = append(pa.items, item{kind: itBreak, box: ch, st: styleFor(ch), s: start, e: len(pa.ps), parent: parentItem()})
+			pa.items = append(roomForMany(pa.items), item{kind: itBreak, box: ch, st: styleFor(ch), s: start, e: len(pa.ps), parent: parentItem()})
 		case ch.Kind == BoxInline || emptyRubyBox(ch):
 			st := styleFor(ch)
 			startW := 0.0
 			if !ch.Continuation {
 				startW = edgeStart(st, pa.cbW)
 			}
-			pa.items = append(pa.items, item{kind: itOpen, box: ch, st: st, startW: startW, parent: parentItem()})
+			pa.items = append(roomForMany(pa.items), item{kind: itOpen, box: ch, st: st, startW: startW, parent: parentItem()})
 			openItems = append(openItems, len(pa.items)-1)
 			if isIsolateStyle(st) {
 				pa.items[len(pa.items)-1].ctl = len(pa.ps) + 1
@@ -492,12 +492,12 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 					pa.ps = collapseText(pa.ps, wordSpaceOf(st), st.Collapse, &prevSpace)
 					if len(pa.ps) > start {
 						tb := &Box{Kind: BoxText, Text: wordSpaceOf(st), Style: ch.Style, Node: NoNode, Parent: ch}
-						pa.items = append(pa.items, item{kind: itText, box: tb, st: st, s: start, e: len(pa.ps), collapsible: coll, prevLetter: pl0, prevSpace: ps0, parent: parentItem()})
+						pa.items = append(roomForMany(pa.items), item{kind: itText, box: tb, st: st, s: start, e: len(pa.ps), collapsible: coll, prevLetter: pl0, prevSpace: ps0, parent: parentItem()})
 					}
 				} else {
 					pa.ps = append(pa.ps, 0xE2, 0x80, 0x8B)
 					tb := &Box{Kind: BoxText, Text: "\u200b", Style: ch.Style, Node: NoNode, Parent: ch}
-					pa.items = append(pa.items, item{kind: itText, box: tb, st: st, s: start, e: len(pa.ps), prevLetter: prevLetter, prevSpace: prevSpace, parent: parentItem(), wbr: true})
+					pa.items = append(roomForMany(pa.items), item{kind: itText, box: tb, st: st, s: start, e: len(pa.ps), prevLetter: prevLetter, prevSpace: prevSpace, parent: parentItem(), wbr: true})
 					prevSpace = false
 				}
 			}
@@ -527,7 +527,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				c.layoutAtomic(ch, &it, in)
 				c.atomCB = prevCB
 			}
-			pa.items = append(pa.items, it)
+			pa.items = append(roomForMany(pa.items), it)
 		}
 	}
 	// A collapsible space that ends the block is removed before shaping, so
@@ -550,7 +550,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 	// close boxes left open by a depth cut
 	for len(openItems) > 0 {
 		ob := pa.items[openItems[len(openItems)-1]].box
-		pa.items = append(pa.items, item{kind: itClose, box: ob, st: ob.Style, endW: edgeEnd(ob.Style, pa.cbW), parent: -1})
+		pa.items = append(roomForMany(pa.items), item{kind: itClose, box: ob, st: ob.Style, endW: edgeEnd(ob.Style, pa.cbW), parent: -1})
 		openItems = openItems[:len(openItems)-1]
 	}
 
@@ -994,25 +994,25 @@ func (c *layoutCtx) buildAtoms(pa *para) {
 					if it.st.HangingPunctuation&^HangFirst != 0 {
 						trailInfoPunct(pa, &a)
 					}
-					pa.atoms = append(pa.atoms, a)
+					pa.atoms = append(roomForMany(pa.atoms), a)
 					start, xs = off, p.cuts[k].x
 				}
 			}
 		case itOpen:
 			lv := uint8(0)
-			pa.atoms = append(pa.atoms, atom{kind: aOpen, item: i, w: it.startW, level: lv})
+			pa.atoms = append(roomForMany(pa.atoms), atom{kind: aOpen, item: i, w: it.startW, level: lv})
 		case itClose:
-			pa.atoms = append(pa.atoms, atom{kind: aClose, item: i, w: it.endW})
+			pa.atoms = append(roomForMany(pa.atoms), atom{kind: aClose, item: i, w: it.endW})
 		case itAtomic:
 			a := atom{kind: aAtomic, item: i, s: it.s, e: it.e, w: it.aw, breakBefore: pa.brk[it.s]&1 != 0}
 			a.level = uint8(pa.levels[runeAt(it.s)])
-			pa.atoms = append(pa.atoms, a)
+			pa.atoms = append(roomForMany(pa.atoms), a)
 		case itFloat:
-			pa.atoms = append(pa.atoms, atom{kind: aFloat, item: i})
+			pa.atoms = append(roomForMany(pa.atoms), atom{kind: aFloat, item: i})
 		case itAbs:
-			pa.atoms = append(pa.atoms, atom{kind: aAbs, item: i})
+			pa.atoms = append(roomForMany(pa.atoms), atom{kind: aAbs, item: i})
 		case itBreak:
-			pa.atoms = append(pa.atoms, atom{kind: aBreak, item: i, s: it.s, e: it.e, level: uint8(pa.levels[runeAt(it.s)])})
+			pa.atoms = append(roomForMany(pa.atoms), atom{kind: aBreak, item: i, s: it.s, e: it.e, level: uint8(pa.levels[runeAt(it.s)])})
 		}
 	}
 	// An out-of-flow box takes the direction of the text around it when both
@@ -2066,7 +2066,7 @@ func (c *layoutCtx) splitAtom(pa *para, k, off int) {
 	c.trailInfo(pa, it, &left)
 	c.trailInfo(pa, it, &right)
 	left.trail, left.halfTrail = 0, 0
-	pa.atoms = append(pa.atoms, atom{})
+	pa.atoms = append(roomForMany(pa.atoms), atom{})
 	copy(pa.atoms[k+2:], pa.atoms[k+1:])
 	pa.atoms[k] = left
 	pa.atoms[k+1] = right
@@ -2661,4 +2661,14 @@ func holdsText(b *Box) bool {
 		}
 	}
 	return len(stack) > 0
+}
+
+// roomForMany doubles a full slice that is already long. The items of one
+// paragraph are large, and append's gentler growth of a long slice copies a
+// huge paragraph several times over.
+func roomForMany[E any](s []E) []E {
+	if len(s) == cap(s) && len(s) >= 4096 {
+		return slices.Grow(s, len(s))
+	}
+	return s
 }

@@ -192,9 +192,19 @@ func (p *Page) syncMarker(id NodeID) {
 	isItem := n.style.isListItem()
 	switch {
 	case isItem && !has:
-		ms := NewStyle()
-		ms.InheritFrom(n.style)
-		ms.Collapse, ms.NoWrap = WhiteSpaceCollapsePreserve, !markerWraps(ms)
+		// Items of one style share the marker style that follows from it.
+		ms := p.plainMarkers[n.style]
+		if ms == nil {
+			ms = NewStyle()
+			ms.InheritFrom(n.style)
+			ms.Collapse, ms.NoWrap = WhiteSpaceCollapsePreserve, !markerWraps(ms)
+			if p.plainMarkers == nil {
+				p.plainMarkers = map[*Style]*Style{}
+			}
+			if len(p.plainMarkers) < pseudoShareMax {
+				p.plainMarkers[n.style] = ms
+			}
+		}
 		t.SetPseudo(id, PseudoMarker, ms)
 	case !isItem && has:
 		t.SetPseudo(id, PseudoMarker, nil)

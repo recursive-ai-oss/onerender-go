@@ -302,7 +302,8 @@
 //	MaxLines       100,000    a block container stops laying out lines
 //	MaxTextBytes   8 MiB      an inline formatting context drops further text
 //	MaxFloats      4096       floats beyond it no longer avoid each other
-//	MaxTreeNodes   2,000,000  [Tree] constructors return [NoNode]
+//	MaxTreeNodes   2,000,000  [Tree] constructors return [NoNode]; a larger
+//	                          document is not loaded
 //	MaxTreeDepth   1,048,576  a deeper child is left detached
 //	MaxTreeText    32 MiB     a text node past the total is refused
 //	MaxLayoutWork  100M       the pass lays out the rest empty, with a diagnostic

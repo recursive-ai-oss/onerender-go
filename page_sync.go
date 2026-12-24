@@ -28,10 +28,18 @@ import (
 // against [Options.BaseURL]; its answer, including "not supplied", is kept
 // until the next load.
 //
+// A document with more elements and text nodes than [Limits].MaxTreeNodes,
+// shadow trees included, is refused before any of it is styled: the error
+// matches [ErrLimit], a [DiagLimitExceeded] diagnostic is noted and the page
+// stays as it was.
+//
 // A page that a [Builder] drives returns [ErrOwned].
 func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) error {
 	if p.owned {
 		return ErrOwned
+	}
+	if err := p.checkDocumentSize(doc); err != nil {
+		return err
 	}
 	p.hostDoc = false
 	return p.loadDocument(doc, opts...)
@@ -46,6 +54,9 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 func (p *Page) LoadDocumentContext(ctx context.Context, doc *onehtml.Document, opts ...onehtml.StyleOption) error {
 	if p.owned {
 		return ErrOwned
+	}
+	if err := p.checkDocumentSize(doc); err != nil {
+		return err
 	}
 	p.hostDoc = false
 	prev := p.hostCtx
@@ -84,6 +95,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	// copying the arrays while they double.
 	p.tree.nodes = slices.Grow(p.tree.nodes, min(doc.Len(), p.tree.lim.MaxTreeNodes))
 	p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
+	p.plainMarkers, p.markerStyles = nil, nil
 	p.viewSeen = [2]float64{}
 	p.anim = nil
 	p.doc = doc
@@ -95,7 +107,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.dropDep = docDropsMath(doc)
 	p.dropRules = collectDroppedClips(doc)
 	p.anchorDep = docUsesAnchor(doc)
-	p.pseudoRules = docHasPseudoRules(doc) || doc.HasShadowRoots()
+	p.notePseudoRules(doc)
 	p.scrollButtonRules = len(opts) > 0 || docHasScrollButtonRules(doc)
 	p.fetched, p.fetchedBytes = nil, 0
 	for u := range p.pending {
@@ -681,10 +693,17 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) (created []oneh
 // A document that has shadow roots is loaded afresh instead, so styled node
 // handles do not survive an edit of it.
 //
+// An edit that takes the document past [Limits].MaxTreeNodes is refused as
+// [Page.LoadDocument] refuses such a document: the page keeps the snapshot it
+// shows, and a later change set that fits loads its document afresh.
+//
 // A page that a [Builder] drives returns [ErrOwned].
 func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) (Change, error) {
 	if p.owned {
 		return ChangeNone, ErrOwned
+	}
+	if err := p.checkDocumentSize(newDoc); err != nil {
+		return ChangeNone, err
 	}
 	m := p.markFrame()
 	if cs != nil && !cs.Empty() {
@@ -737,7 +756,7 @@ func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	// Existing elements first, so that elements the edit adds find their
 	// parents already carrying the new style.
 	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
-		p.pseudoRules = docHasPseudoRules(p.doc) || p.doc.HasShadowRoots()
+		p.notePseudoRules(p.doc)
 		p.scrollButtonRules = len(p.styleOpts) > p.userFrom || docHasScrollButtonRules(p.doc)
 	}
 	extra := p.hintTargets(cs)
@@ -1312,29 +1331,49 @@ func pseudoAffecting(cs *onehtml.ChangeSet) bool {
 	return false
 }
 
-// docHasPseudoRules reports whether any author rule styles a pseudo-element
-// (::before, ::after, ::first-line and the like, in either colon syntax).
-func docHasPseudoRules(doc *onehtml.Document) bool {
+// notePseudoRules records whether an author rule styles a pseudo-element,
+// and whether one does that can change an element's own style.
+func (p *Page) notePseudoRules(doc *onehtml.Document) {
+	any, own := docPseudoRules(doc)
+	shadow := doc.HasShadowRoots()
+	p.pseudoRules, p.pseudoOwnRules = any || shadow, own || shadow
+}
+
+// docPseudoRules reports whether a style sheet of doc has a pseudo-element
+// selector at all, and whether it has one other than ::before, ::after and
+// ::marker. Those three style boxes of their own; others, such as
+// ::first-letter, also leave something on the element's style.
+func docPseudoRules(doc *onehtml.Document) (any, own bool) {
 	for _, sh := range doc.Stylesheets() {
 		for r := range sh.Rules() {
 			sel := r.Selector()
-			if strings.Contains(sel, "::") {
-				return true
-			}
 			for i := 0; i < len(sel); i++ {
 				if sel[i] != ':' {
 					continue
 				}
-				rest := sel[i+1:]
-				for _, k := range [...]string{"before", "after", "first-line", "first-letter", "marker"} {
-					if len(rest) >= len(k) && asciiLower(rest[:len(k)]) == k {
-						return true
+				rest, double := sel[i+1:], false
+				if len(rest) > 0 && rest[0] == ':' {
+					rest, double = rest[1:], true
+					i++
+				}
+				n := 0
+				for n < len(rest) && (rest[n] == '-' || rest[n]|0x20 >= 'a' && rest[n]|0x20 <= 'z') {
+					n++
+				}
+				switch asciiLower(rest[:n]) {
+				case "before", "after", "marker":
+					any = true
+				case "first-line", "first-letter":
+					return true, true
+				default:
+					if double {
+						return true, true
 					}
 				}
 			}
 		}
 	}
-	return false
+	return any, false
 }
 
 // noteInvalidDep records whether an edit can make a declaration invalid at

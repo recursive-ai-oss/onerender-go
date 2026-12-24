@@ -179,7 +179,8 @@ func finalSharable(name string) bool {
 	switch name {
 	case "tr", "td", "th", "tbody", "thead", "tfoot", "div", "span", "p", "li", "ul", "ol", "dl", "dt", "dd",
 		"h1", "h2", "h3", "h4", "h5", "h6", "b", "i", "u", "em", "strong", "code", "pre", "small", "sub", "sup",
-		"section", "article", "header", "footer", "nav", "main", "aside", "blockquote", "a", "label", "br":
+		"section", "article", "header", "footer", "nav", "main", "aside", "blockquote", "a", "label", "br",
+		"s", "del", "ins", "mark", "abbr", "cite", "kbd", "samp", "var", "dfn", "time", "data", "big", "tt", "strike":
 		return true
 	}
 	return false
@@ -197,7 +198,7 @@ func attrIgnored(name string) bool {
 // finalKey builds the key of n's final style into p.keyBuf and reports
 // whether n may share one.
 func (p *Page) finalKey(n onehtml.Node, cid uint32, parent NodeID) bool {
-	if p.pseudoRules || cid <= styleClassNoElem+1 {
+	if p.pseudoOwnRules || cid <= styleClassNoElem+1 {
 		return false
 	}
 	name := n.Name()
