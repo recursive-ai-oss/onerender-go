@@ -553,6 +553,9 @@ func eqStyle(a, b *Style) bool {
 	if a.BoxDecorationClone != b.BoxDecorationClone {
 		return false
 	}
+	if a.breakInsideSet != b.breakInsideSet {
+		return false
+	}
 	if a.Quotes != b.Quotes {
 		return false
 	}
