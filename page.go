@@ -128,10 +128,9 @@ type Options struct {
 	// attributes say otherwise). The default, off, renders the canvas's
 	// fallback content in its place, as a browser with scripting disabled
 	// does (HTML Standard section 15.4.1).
-	// With it set, noscript elements are not rendered. The scripting media
-	// feature follows the document: parse it with onehtml.WithScripting(true)
-	// for (scripting: enabled) to match. [Page.SetScripting] changes the option
-	// on a loaded page.
+	// With it set, noscript elements are not rendered and the scripting media
+	// feature is enabled; without it the feature follows how the document was
+	// parsed. [Page.SetScripting] changes the option on a loaded page.
 	Scripting bool
 	// HostRunsInvokers says the host runs the activation behaviour of buttons
 	// with popovertarget or commandfor itself: a click on one dispatches its
@@ -262,6 +261,8 @@ type Page struct {
 	quirks    bool        // the document is in quirks mode
 	lineQuirk bool        // quirks or limited-quirks mode: no strut for lines without text
 	paged     *pagedState // set while the document is paginated
+	// scriptingSet says SetScripting was called.
+	scriptingSet bool
 	// unitBars is the width and height the root element's own scrollbars take
 	// from the viewport units.
 	unitBars [2]float64
@@ -507,6 +508,14 @@ func (p *Page) styleContext() onehtml.StyleContext {
 		DevicePixelRatio: p.opts.DevicePixelRatio,
 	}
 	p.opts.mediaOf().styleMedia(&ctx)
+	// Off by default the feature follows how the document was parsed; a host
+	// that runs scripts, or has said it stopped, decides it.
+	switch {
+	case p.opts.Scripting:
+		ctx.Scripting = onehtml.ScriptingEnabled
+	case p.scriptingSet:
+		ctx.Scripting = onehtml.ScriptingNone
+	}
 	if len(p.opts.Environment) > 0 {
 		styleLists(&ctx).Environment = p.opts.Environment
 	}

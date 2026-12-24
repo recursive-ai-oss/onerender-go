@@ -1,16 +1,14 @@
 package onerender
 
 // SetScripting changes [Options].Scripting on a loaded page and in its nested
-// documents: noscript elements and canvas fallback content follow at the next
-// layout. It reports whether the setting changed.
-//
-// The scripting media feature does not follow; it is decided by how the
-// document was parsed (see [Options].Scripting).
+// documents: noscript elements, canvas fallback content and the scripting
+// media feature follow at the next layout. It reports whether the setting
+// changed.
 func (p *Page) SetScripting(on bool) bool {
 	if p.opts.Scripting == on {
 		return false
 	}
-	p.opts.Scripting = on
+	p.opts.Scripting, p.scriptingSet = on, true
 	for _, fd := range p.frameList() {
 		if fd.page.SetScripting(on) {
 			p.tree.dirty = true
@@ -20,6 +18,7 @@ func (p *Page) SetScripting(on bool) bool {
 		return true
 	}
 	clear(p.classes)
+	p.styles = p.styles.WithContext(p.styleContext(), p.styleOpts...)
 	p.restyleAll()
 	// A canvas turns into its fallback content and back without its style
 	// changing, so each one is told apart from the old setting.

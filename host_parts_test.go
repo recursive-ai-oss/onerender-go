@@ -181,3 +181,16 @@ func TestRegisterProperties(t *testing.T) {
 	}
 	wantPartRect(t, p, "a", 0, 0, 600, 10)
 }
+
+func TestScriptingMediaFollowsTheHost(t *testing.T) {
+	p := partsPage(t, `<style>#a{width:10px;height:10px}@media (scripting: enabled){#a{width:20px}}</style><div id=a></div><style>@property --w{syntax:"<length>";inherits:false;initial-value:1px}#b{width:var(--w);height:10px}</style><div id=b></div>`, Options{})
+	wantPartRect(t, p, "a", 0, 0, 10, 10)
+	p.SetScripting(true)
+	wantPartRect(t, p, "a", 0, 0, 20, 10)
+	p.SetScripting(false)
+	wantPartRect(t, p, "a", 0, 0, 10, 10)
+	if err := p.RegisterProperties([]onehtml.PropertyRegistration{{Name: "--w", Syntax: "<length>", InitialValue: "40px"}}); err != nil {
+		t.Fatal(err)
+	}
+	wantPartRect(t, p, "b", 0, 10, 40, 10)
+}

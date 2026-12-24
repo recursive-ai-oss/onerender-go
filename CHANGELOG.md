@@ -6,16 +6,17 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ### Added
 - `Page.ResourceChanged`: the host answers an address with something else, and the page reads it again and repaints what shows it.
-- `Page.RegisterProperties`: registers custom properties for the loaded document, as `CSS.registerProperty` does, and returns an error for a list it refuses.
+- `Page.RegisterProperties`: registers custom properties for the loaded document, as `CSS.registerProperty` does, and returns an error for a list it refuses. A registration made there wins over an `@property` rule of the same name.
 - `Page.SetVideoFrame`: the current frame of a video, for a host that decodes it without a `MediaHost`.
 - `Options.HostRunsInvokers`: the host runs `popovertarget` and `commandfor` buttons itself.
-- `Page.SetScripting` changes `Options.Scripting` on a loaded page.
+- `Page.SetScripting` changes `Options.Scripting` on a loaded page; the `scripting` media feature follows.
 - `Page.SetSelectionRangeWith` and `SelectionRangeOptions`: a selection set without a `select` event.
 - `ScrollIntoViewOptions.OnlyIfNeeded`, as `scrollIntoViewIfNeeded` scrolls.
 - Long press: a finger held still selects the word under it in page text, a text field or an editing host, moves the focus as a press there does (to a button or a checkbox too), and fires `contextmenu`; lifting it does not click. A link, an image, a draggable element or selected text gets `dragstart` and `pointercancel` instead, and `contextmenu` when the finger lifts. It happens in the `SetTime` or `Advance` call that reaches its time; `Page.NextLongPressTime` says when that is and `InputOptions.LongPressDelay` (default 680 ms) how long it takes. A host that never advances time gets taps as before.
 - A tap with two fingers no longer clicks.
 
 ### Changed
+- Requires the onehtml version that reads `flex-wrap: balance` with `wrap` or `wrap-reverse`, switches the `scripting` media feature on a loaded document and takes property registrations from its host.
 - Check boxes and radio buttons with their native look take no padding or border, an input button keeps the normal line height, and a drop-down with `appearance: none` takes the author's line height, as in browsers.
 - With classic scroll bars, viewport units leave out a bar the root element shows with `overflow: scroll`.
 - A `use` element can refer into another file of the document's origin, read through the host's resolver.

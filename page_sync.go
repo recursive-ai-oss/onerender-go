@@ -128,10 +128,6 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	// Linked and imported style sheets come through fetch, which decodes
 	// data: addresses itself and asks the host for the rest.
 	p.styleOpts = append(p.styleOpts, onehtml.WithStylesheetResolver(p.fetchSheet))
-	if css := registeredInitials(doc); css != "" {
-		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(css))
-		p.userFrom++
-	}
 	p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(vtUASheet))
 	p.userFrom++
 	p.styleOpts = append(p.styleOpts, onehtml.WithFontMetrics(p.fontMetrics))
