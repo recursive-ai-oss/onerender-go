@@ -2,7 +2,7 @@
 
 All notable changes to this module are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the module follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.6.0 - 2026-12-24
 
 ### Added
 - `DisplayList.Grow(items, glyphs)` reserves room in a list whose size is roughly known, so building a large one does not copy it again and again.
