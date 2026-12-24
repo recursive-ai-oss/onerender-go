@@ -610,6 +610,11 @@ func (p *Page) touchLift(id int) {
 	// uncancelable one when it listens for touchstart, or when
 	// touch-action: none had its touchmoves delivered (observed in browsers).
 	cancelable := !g.scrolling && (p.events().blockingTouch || !(g.none && g.sentMove) && !p.listensOnPath("touchstart", c.target))
+	// Nor is that of the first finger while another is still down (observed in
+	// browsers).
+	if c.primary && len(st.contacts) > 0 {
+		cancelable = false
+	}
 	if !cancelable {
 		cancelable = p.hasBlockingListener("touchend", p.eventPath(c.target))
 	}

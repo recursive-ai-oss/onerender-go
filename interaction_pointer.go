@@ -837,7 +837,14 @@ func (p *Page) touchTapMouse(in PointerInput, e ptrEvent, t, down NodeID) {
 	}
 	allowed := p.fireMouse("mousedown", t, m, true, true)
 	if allowed {
-		p.pressDefault(t, PointerInput{Action: PointerDown, X: in.X, Y: in.Y, ClickCount: m.detail}, m.detail)
+		// Quick taps count up as clicks do, but select no page text: only a
+		// text field or an editing host takes them for a double or triple
+		// click (observed in browsers).
+		count := m.detail
+		if c := p.control(p.controlOf(t)); (c == nil || !c.isTextEditable()) && p.EditingHost(t) == NoNode {
+			count = 1
+		}
+		p.pressDefault(t, PointerInput{Action: PointerDown, X: in.X, Y: in.Y, ClickCount: count}, count)
 	}
 	m.buttons = 0
 	p.fireMouse("mouseup", t, m, true, true)

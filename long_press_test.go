@@ -230,3 +230,41 @@ func TestLongPressPicksUp(t *testing.T) {
 		}
 	}
 }
+
+// Quick taps count as clicks do and select no page text; in a field they
+// select.
+func TestQuickTapsSelectOnlyInFields(t *testing.T) {
+	p, _ := longPressPage(t)
+	var details []int
+	p.AddEventListener(NodeWindow, "click", func(e *Event) { details = append(details, e.Detail) }, ListenerOptions{})
+	for range 3 {
+		finger(p, TouchStart, 1, 10, 10)
+		finger(p, TouchEnd, 1, 10, 10)
+	}
+	if s := p.SelectedText(); s != "" || fmt.Sprint(details) != "[1 2 3]" {
+		t.Errorf("selected %q, details %v", s, details)
+	}
+	for range 2 {
+		finger(p, TouchStart, 1, 10, 60)
+		finger(p, TouchEnd, 1, 10, 60)
+	}
+	if st, _ := p.State(byID(t, p, "f")); st.SelectionEnd-st.SelectionStart < 5 {
+		t.Errorf("field selection %d-%d", st.SelectionStart, st.SelectionEnd)
+	}
+}
+
+// The first finger's touchend cannot be canceled while another is down.
+func TestFirstFingerTouchendWithAnotherDown(t *testing.T) {
+	p := newTestPage(t, longPressHTML, 400, 400)
+	var got []bool
+	p.AddEventListener(NodeWindow, "touchend", func(e *Event) { got = append(got, e.Cancelable) }, ListenerOptions{Passive: true})
+	// A listener that may cancel, off the path: without it none is cancelable.
+	p.AddEventListener(byID(t, p, "f"), "touchend", func(*Event) {}, ListenerOptions{Blocking: true})
+	finger(p, TouchStart, 1, 10, 100)
+	finger(p, TouchStart, 2, 300, 300)
+	finger(p, TouchEnd, 1, 10, 100)
+	finger(p, TouchEnd, 2, 300, 300)
+	if fmt.Sprint(got) != "[false true]" {
+		t.Errorf("cancelable %v", got)
+	}
+}
