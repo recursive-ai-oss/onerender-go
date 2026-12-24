@@ -670,7 +670,14 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 		if in.Button == 0 {
 			p.popoverRelease(hit, in.X, in.Y)
 		}
-		p.touchUp(in, e, t, down)
+		// A long press that picked something up ended this pointer already.
+		if !st.press.menu || st.touchDown {
+			p.touchUp(in, e, t, down)
+		}
+		// [Page.DispatchTouch] opens the menu after its touchend instead.
+		if !st.deferTap {
+			p.longPressLift()
+		}
 		return
 	}
 	real := t

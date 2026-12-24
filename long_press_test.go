@@ -274,3 +274,32 @@ func TestFirstFingerTouchendWithAnotherDown(t *testing.T) {
 		t.Errorf("cancelable %v", got)
 	}
 }
+
+// A host may report a finger as a touch pointer: the long press and its lift
+// are the same.
+func TestLongPressByPointer(t *testing.T) {
+	for _, c := range []struct{ html, want string }{
+		{`<a href="#x" style="display:block;height:40px">link</a>`, "pointerdown dragstart pointercancel contextmenu"},
+		{`<a href="#x" style="display:block;height:40px" ondrag>link</a>`, "pointerdown dragstart pointerup contextmenu"},
+		{`<div style="height:40px">word</div>`, "pointerdown contextmenu pointerup"},
+	} {
+		p := newTestPage(t, c.html, 400, 400)
+		var got []string
+		for _, typ := range []string{"pointerdown", "dragstart", "pointercancel", "pointerup", "contextmenu", "click"} {
+			p.AddEventListener(NodeWindow, typ, func(e *Event) {
+				got = append(got, e.Type)
+				if e.Type == "dragstart" && strings.Contains(c.html, "ondrag") {
+					e.PreventDefault()
+				}
+			}, ListenerOptions{})
+		}
+		in := PointerInput{Action: PointerDown, X: 20, Y: 20, PointerType: PointerTouch}
+		p.Pointer(in)
+		p.Advance(700)
+		in.Action = PointerUp
+		p.Pointer(in)
+		if g := strings.Join(got, " "); g != c.want {
+			t.Errorf("%s: events %q, want %q", c.html, g, c.want)
+		}
+	}
+}
