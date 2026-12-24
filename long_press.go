@@ -20,9 +20,12 @@ const (
 
 // longPress is the long press a finger that is down may become.
 type longPress struct {
-	armed bool    // the finger is down and the press has not happened
-	fired bool    // the press happened; its lift is not a tap
-	menu  bool    // the press picked something up to drag: the menu comes at the lift
+	armed bool // the finger is down and the press has not happened
+	fired bool // the press happened; its lift is not a tap
+	menu  bool // the press found something to drag: the menu comes at the lift
+	// still keeps the focus where it is at that lift: the pointerdown was
+	// canceled.
+	still bool
 	at    float64 // the host time the press is due
 }
 
@@ -60,7 +63,8 @@ func (p *Page) NextLongPressTime(now float64) float64 {
 //
 //   - Something that can be dragged (a link, an image, an element with
 //     draggable set, selected text) is picked up: dragstart, then
-//     pointercancel, and the context menu when the finger lifts.
+//     pointercancel, and the context menu when the finger lifts. A canceled
+//     dragstart leaves the pointer alone and still puts off the menu.
 //   - Anything else takes the default action of a press there, selecting the
 //     word in text, and then gets contextmenu. Canceling contextmenu undoes
 //     neither.
@@ -97,7 +101,7 @@ func (p *Page) longPressAdvance() {
 }
 
 // longPressDrag picks up what is under the finger, if it can be dragged, and
-// reports whether it did.
+// reports whether it can.
 func (p *Page) longPressDrag(t NodeID, in PointerInput) bool {
 	st := p.in()
 	p.dragCandidateAt(t, in)
@@ -118,13 +122,13 @@ func (p *Page) longPressDrag(t NodeID, in PointerInput) bool {
 		return false
 	}
 	xd := &extDrag{data: dt, target: NoNode, entered: NoNode, op: "none", internal: true, src: src, text: text}
+	st.press.menu = true
 	if !p.fireSourceDrag("dragstart", src, xd, in, true) {
-		return false
+		return true
 	}
 	// The finger now holds what it picked up and pans nothing.
 	p.cancelPanPointer()
 	st.gesture.decided, st.gesture.scrolling = true, false
-	st.press.menu = true
 	return true
 }
 
@@ -151,8 +155,8 @@ func (p *Page) longPressMenu(t NodeID, in PointerInput) {
 	})
 }
 
-// longPressLift is the lift of a finger that picked something up and never
-// let it go elsewhere: the focus moves there and the context menu opens.
+// longPressLift is the lift of a finger held on something that can be
+// dragged: the focus moves there and the context menu opens.
 func (p *Page) longPressLift() {
 	st := p.in()
 	if !st.press.menu {
@@ -161,7 +165,9 @@ func (p *Page) longPressLift() {
 	st.press.menu = false
 	in := PointerInput{X: st.touchStartX, Y: st.touchStartY, PointerType: PointerTouch}
 	if t := p.hitElement(in.X, in.Y); t != NoNode {
-		p.pressFocus(t, in)
+		if !st.press.still {
+			p.pressFocus(t, in)
+		}
 		if p.tree.valid(t) {
 			p.longPressMenu(t, in)
 		}

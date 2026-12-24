@@ -504,7 +504,9 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 		p.crossing(NoNode, t, e, 1)
 		st.downTarget, st.active = t, t
 		p.longPressArm()
-		p.fireMouse("pointerdown", t, e, true, true)
+		if !p.fireMouse("pointerdown", t, e, true, true) {
+			st.press.still = true
+		}
 		// A touch is captured by the element it went down on (Pointer Events 3
 		// section 10.1); the capture is announced before its next event.
 		p.captureImplicit(e.pointer, t)

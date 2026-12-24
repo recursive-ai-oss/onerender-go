@@ -203,7 +203,8 @@ func TestLongPressPicksUp(t *testing.T) {
 		{"link", 10, "", "dragstart pointercancel | touchend contextmenu"},
 		{"draggable", 50, "", "dragstart pointercancel | touchend contextmenu"},
 		{"selected text", 90, "", "dragstart pointercancel | touchend contextmenu"},
-		{"dragstart canceled", 50, "dragstart", "dragstart contextmenu | touchend"},
+		{"dragstart canceled", 50, "dragstart", "dragstart | touchend contextmenu"},
+		{"pointerdown canceled", 10, "pointerdown", "dragstart pointercancel | touchend contextmenu"},
 		{"touchend canceled", 10, "touchend", "dragstart pointercancel | touchend"},
 	} {
 		p := newTestPage(t, html, 400, 400)
@@ -213,9 +214,11 @@ func TestLongPressPicksUp(t *testing.T) {
 			finger(p, TouchEnd, 9, 10, c.y)
 		}
 		var got []string
-		for _, typ := range []string{"dragstart", "pointercancel", "touchend", "contextmenu", "click"} {
+		for _, typ := range []string{"pointerdown", "dragstart", "pointercancel", "touchend", "contextmenu", "click"} {
 			p.AddEventListener(NodeWindow, typ, func(e *Event) {
-				got = append(got, e.Type)
+				if e.Type != "pointerdown" {
+					got = append(got, e.Type)
+				}
 				if e.Type == c.cancel {
 					e.PreventDefault()
 				}
@@ -227,6 +230,9 @@ func TestLongPressPicksUp(t *testing.T) {
 		finger(p, TouchEnd, 1, 10, c.y)
 		if g := strings.Join(got, " "); g != c.want {
 			t.Errorf("%s: events %q, want %q", c.name, g, c.want)
+		}
+		if focused := p.Focused() == byID(t, p, "a"); c.y == 10 && focused != (c.cancel == "") {
+			t.Errorf("%s: link focused %v", c.name, focused)
 		}
 	}
 }
