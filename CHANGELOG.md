@@ -4,12 +4,18 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+### Added
+- Long press: a finger held still selects the word under it in page text, a text field or an editing host, moves the focus as a press there does (to a button or a checkbox too), and fires `contextmenu`; lifting it does not click. A link, an image, a draggable element or selected text gets `dragstart` and `pointercancel` instead, and `contextmenu` when the finger lifts. It happens in the `SetTime` or `Advance` call that reaches its time; `Page.NextLongPressTime` says when that is and `InputOptions.LongPressDelay` (default 680 ms) how long it takes. A host that never advances time gets taps as before.
+- A tap with two fingers no longer clicks.
+
 ### Fixed
 - A click on a `summary` whose listeners remove it, move it out of its `details` or put another summary before it no longer opens or closes that `details` element: whether it is still the summary is asked after the listeners have run.
 - A second `summary`, or one outside a `details` element, that the click listeners make the summary now opens or closes it, as browsers do.
 - A button or `summary` does nothing when its click listeners move the clicked node elsewhere or under interactive content; removing the node changes nothing. A label asks after the listeners whether interactive content is between the clicked node and itself, so a link that gains or loses its `href` counts as it then is.
 - A control that a click listener turns into a checkbox or radio button sends no `input` or `change`.
 - Enter, F4 and Alt with Up or Down open a closed drop-down, as Space already did; Left and Right change its value; the release of a key that opened it stays with the list and no `keyup` reaches the page. A host with a select picker is asked for these keys too.
+- Quick taps on page text no longer select a word or a paragraph; in a text field or an editing host they still do.
+- The `touchend` of the first finger is not cancelable while another finger is down, unless a listener on its path asks to cancel it.
 - Printing no longer loses text that overflows or hangs below a box: the
   content of floats, boxes taller than a page inside columns, floats beside the
   space a page break drops, and tables inside floats that repeat their header.

@@ -503,7 +503,10 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 		st.touchStartX, st.touchStartY, st.touchMoved = in.X, in.Y, false
 		p.crossing(NoNode, t, e, 1)
 		st.downTarget, st.active = t, t
-		p.fireMouse("pointerdown", t, e, true, true)
+		p.longPressArm()
+		if !p.fireMouse("pointerdown", t, e, true, true) {
+			st.press.still = true
+		}
 		// A touch is captured by the element it went down on (Pointer Events 3
 		// section 10.1); the capture is announced before its next event.
 		p.captureImplicit(e.pointer, t)
@@ -552,10 +555,9 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 	p.pressDefault(t, in, count)
 }
 
-// pressDefault runs the default action of a primary press (UI Events
-// section 3.6, mousedown): focus the nearest focusable element, then the
-// control's own press behaviour.
-func (p *Page) pressDefault(t NodeID, in PointerInput, count int) {
+// pressFocus moves the focus as a press on an element does: to the nearest
+// focusable element, or away from whatever had it.
+func (p *Page) pressFocus(t NodeID, in PointerInput) {
 	st := p.in()
 	var f NodeID
 	for n := t; n != NoNode && p.tree.valid(n); n = p.tree.nodes[n].parent {
@@ -583,6 +585,14 @@ func (p *Page) pressDefault(t NodeID, in PointerInput, count int) {
 	} else if st.focus != f {
 		p.Focus(f, FocusOptions{FromPointer: true, modalDialog: true})
 	}
+}
+
+// pressDefault runs the default action of a primary press (UI Events
+// section 3.6, mousedown): focus the nearest focusable element, then the
+// control's own press behaviour.
+func (p *Page) pressDefault(t NodeID, in PointerInput, count int) {
+	st := p.in()
+	p.pressFocus(t, in)
 	if m := p.mediaWithControls(t); m != nil {
 		p.mediaPress(m, in)
 		return
@@ -660,7 +670,14 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 		if in.Button == 0 {
 			p.popoverRelease(hit, in.X, in.Y)
 		}
-		p.touchUp(in, e, t, down)
+		// A long press that picked something up ended this pointer already.
+		if !st.press.menu || st.touchDown {
+			p.touchUp(in, e, t, down)
+		}
+		// [Page.DispatchTouch] opens the menu after its touchend instead.
+		if !st.deferTap {
+			p.longPressLift()
+		}
 		return
 	}
 	real := t
@@ -778,8 +795,9 @@ func (p *Page) touchUp(in PointerInput, e ptrEvent, t, down NodeID) {
 	p.captureEnd(e.pointer, e)
 	p.touchLeave(target, e)
 	st.active = NoNode
-	if t == NoNode || down == NoNode || st.touchMoved {
-		// a touch that moved is a pan, not a tap: it makes no mouse events
+	if t == NoNode || down == NoNode || st.touchMoved || st.press.fired {
+		// a touch that moved is a pan, and one that was held a long press, not
+		// a tap: neither makes mouse events
 		return
 	}
 	// A tap is where the finger went down, not where it lifted within the
@@ -828,7 +846,14 @@ func (p *Page) touchTapMouse(in PointerInput, e ptrEvent, t, down NodeID) {
 	}
 	allowed := p.fireMouse("mousedown", t, m, true, true)
 	if allowed {
-		p.pressDefault(t, PointerInput{Action: PointerDown, X: in.X, Y: in.Y, ClickCount: m.detail}, m.detail)
+		// Quick taps count up as clicks do, but select no page text: only a
+		// text field or an editing host takes them for a double or triple
+		// click (observed in browsers).
+		count := m.detail
+		if c := p.control(p.controlOf(t)); (c == nil || !c.isTextEditable()) && p.EditingHost(t) == NoNode {
+			count = 1
+		}
+		p.pressDefault(t, PointerInput{Action: PointerDown, X: in.X, Y: in.Y, ClickCount: count}, count)
 	}
 	m.buttons = 0
 	p.fireMouse("mouseup", t, m, true, true)
