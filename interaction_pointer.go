@@ -232,7 +232,7 @@ func (p *Page) crossingFrom(from NodeID, oldChain []NodeID, to NodeID, e ptrEven
 		if from != NoNode {
 			ev := e
 			ev.related = to
-			if p.tree.valid(from) {
+			if p.rooted(from) {
 				p.fireMouse(outT, from, ev, true, true)
 			}
 			for _, n := range leaves {
@@ -242,7 +242,7 @@ func (p *Page) crossingFrom(from NodeID, oldChain []NodeID, to NodeID, e ptrEven
 		if to != NoNode {
 			ev := e
 			ev.related = from
-			if from != NoNode && !p.tree.valid(from) && len(oldChain) > 0 {
+			if from != NoNode && !p.rooted(from) && len(oldChain) > 0 {
 				// the element is gone; browsers name its nearest ancestor that is left
 				ev.related = oldChain[0]
 			}
@@ -288,9 +288,13 @@ func (p *Page) pointer(in PointerInput) {
 	}
 	st := p.in()
 	st.lastKey = false
-	st.released = 0
+	st.removedOnRelease = 0
 	if in.Action == PointerUp && in.PointerType == PointerMouse {
-		st.released = in.Button + 1
+		defer func() {
+			if st.hover != NoNode && !p.rooted(st.hover) {
+				st.removedOnRelease = in.Button + 1
+			}
+		}()
 	}
 	// A pen hovers and clicks as a mouse does; only a finger is a touch.
 	touch := in.PointerType == PointerTouch

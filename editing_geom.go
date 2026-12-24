@@ -857,10 +857,10 @@ func (p *Page) refreshHover() {
 		return
 	}
 	old := st.hover
-	if old != NoNode && !p.rooted(old) {
-		// The element is gone. The pointer is first over what is left of where
-		// it was, with that as where it came from, and from there moves to what
-		// is under it now (observed in Chrome).
+	if st.removedOnRelease > 0 && old != NoNode && !p.rooted(old) {
+		// A click removed the element. The pointer is first over what is left
+		// of where it was, with that as where it came from, and from there
+		// moves to what is under it now (observed in Chrome).
 		old = p.overLeftBehind()
 		if t = p.hitElement(st.ptrX, st.ptrY); t == old {
 			p.restyleInteraction()
@@ -868,7 +868,17 @@ func (p *Page) refreshHover() {
 		}
 	}
 	chain := st.hoverChain
-	if p.tree.valid(old) {
+	if old != NoNode && !p.rooted(old) {
+		// Removed some other way: no events for it, leave events for those
+		// of its ancestors that are left and no longer hold the pointer.
+		var keep []NodeID
+		for _, n := range chain {
+			if n == NodeDocument || p.rooted(n) {
+				keep = append(keep, n)
+			}
+		}
+		chain = keep
+	} else if p.tree.valid(old) {
 		chain = p.ancestors(old)
 	}
 	st.hover = t
@@ -882,6 +892,8 @@ func (p *Page) refreshHover() {
 // ancestor that is left, sends the over events there and returns it, or NoNode.
 func (p *Page) overLeftBehind() NodeID {
 	st := p.in()
+	button := st.removedOnRelease - 1
+	st.removedOnRelease = 0
 	to := NoNode
 	for _, n := range st.hoverChain {
 		if n != NodeDocument && p.rooted(n) {
@@ -894,11 +906,9 @@ func (p *Page) overLeftBehind() NodeID {
 	if to != NoNode {
 		e := st.hoverEvent()
 		e.related = to
-		if st.released > 0 {
-			// A release whose listeners removed what was under the pointer:
-			// the pointer event carries its button (observed in Chrome).
-			e.button = st.released - 1
-		}
+		// The pointer event carries the button of the release (observed in
+		// Chrome).
+		e.button = button
 		for _, typ := range [2]string{"pointerover", "mouseover"} {
 			p.fireMouse(typ, to, e, true, true)
 		}

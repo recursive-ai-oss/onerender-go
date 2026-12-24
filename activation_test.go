@@ -459,3 +459,43 @@ func TestRemovedElementUnderPointer(t *testing.T) {
 		})
 	}
 }
+
+// A key press that removes what is under a still pointer crosses straight to
+// what is there now, with no button, whatever was clicked before.
+func TestElementUnderPointerRemovedByKey(t *testing.T) {
+	for _, route := range []string{"tree", "document"} {
+		t.Run(route, func(t *testing.T) {
+			a := newActPage(t, `<div id="w"><div id="a">one</div><div id="b">two</div></div>`)
+			var got []string
+			for _, typ := range []string{"pointerover", "pointerout", "mouseover", "mouseout"} {
+				a.AddEventListener(NodeWindow, typ, func(e *Event) {
+					id, _ := a.Tree().Attr(e.Target, "id")
+					got = append(got, fmt.Sprint(e.Type, ":", id, ":", e.Button))
+				}, ListenerOptions{Capture: true})
+			}
+			first := a.id("a")
+			a.on("a", "keydown", func(*Event) {
+				if route == "tree" {
+					a.Tree().Remove(first)
+					return
+				}
+				ed := a.Document().Edit()
+				if err := ed.Remove(a.Document().ElementByID("a")); err != nil {
+					t.Fatal(err)
+				}
+				cs := ed.Commit()
+				if _, err := a.Update(cs.New, cs); err != nil {
+					t.Fatal(err)
+				}
+			})
+			a.click("a", -1, 0, false)
+			a.Frame()
+			got = nil
+			a.Tree().SetAttr(first, "tabindex", "0")
+			a.Focus(first, FocusOptions{})
+			a.KeyDown(KeyInput{Key: "Delete"})
+			a.Frame()
+			a.check("events", got, []string{"pointerover:b:-1", "mouseover:b:0"})
+		})
+	}
+}

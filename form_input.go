@@ -55,9 +55,10 @@ type interaction struct {
 	ptrX, ptrY float64 // where the mouse pointer last was
 	ptrKnown   bool    // the mouse pointer has been in the page
 	hoverStale bool    // the document changed since the hover target was found
-	// released is one more than the button of the mouse release that was the
-	// last pointer input, 0 when the last input was something else.
-	released int
+	// removedOnRelease is one more than the button of a mouse release that
+	// took the hovered element out of the tree (a click listener removed it),
+	// 0 otherwise.
+	removedOnRelease int
 	// scrolled says content moved under a still pointer since the hover
 	// target was found; keyScrolled, that a key did it, whose boundary events
 	// follow the scroll events rather than lead them (observed in browsers).
