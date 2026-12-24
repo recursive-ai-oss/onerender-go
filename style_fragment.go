@@ -160,6 +160,7 @@ func parseFragmentStyle(st *Style, cs *onehtml.ComputedStyle, get func(string) s
 			st.BreakInside = BreakAvoid
 		}
 	}
+	st.breakInsideSet = breakInsideDeclared(cs, "break-inside") || breakInsideDeclared(cs, "page-break-inside")
 	if n, err := strconv.Atoi(get("orphans")); err == nil && n > 0 {
 		st.Orphans = n
 	}
@@ -167,6 +168,13 @@ func parseFragmentStyle(st *Style, cs *onehtml.ComputedStyle, get func(string) s
 		st.Widows = n
 	}
 	st.BoxDecorationClone = get("box-decoration-break") == "clone"
+}
+
+// breakInsideDeclared reports whether a declaration set the property. revert
+// goes back to the default style sheet, so it counts as none.
+func breakInsideDeclared(cs *onehtml.ComputedStyle, name string) bool {
+	s := cs.Specified(name)
+	return s.Kind != onehtml.SpecifiedNone && s.Keyword != "revert" && s.Keyword != "revert-layer"
 }
 
 // isMulticol reports whether the style makes a multi-column container (CSS

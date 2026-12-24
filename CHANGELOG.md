@@ -11,6 +11,8 @@ All notable changes to this module are documented here. The format follows [Keep
   space a page break drops, and tables inside floats that repeat their header.
 - A forced page break near a box that reaches past it no longer repeats until
   the page limit.
+- A `thead` or `tfoot` with `break-inside: auto` is no longer repeated on every
+  page, as in browsers.
 
 ## 1.6.0 - 2026-12-24
 

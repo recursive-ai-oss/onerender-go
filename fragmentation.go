@@ -2666,12 +2666,13 @@ func rowBrokenInside(p *Fragment) bool {
 }
 
 // repeatsOnPages reports whether a header or footer group is drawn again on
-// every page its table spans: the thead and tfoot elements are, and a group
-// made with display alone is when it asks not to break inside (CSS Tables 3
-// section 3.2; observed in browsers, whose style sheet gives thead and tfoot
-// break-inside: avoid).
+// every page its table spans: one that asks not to break inside, and a thead or
+// tfoot element whose break-inside nothing declares (CSS Tables 3 section 3.2;
+// observed in browsers, whose style sheet gives thead and tfoot break-inside:
+// avoid).
 func repeatsOnPages(c *Fragment) bool {
-	return c.Box.cd().repeats || c.Box.Style.BreakInside == BreakAvoid || c.Box.Style.BreakInside == BreakAvoidPage
+	st := c.Box.Style
+	return st.BreakInside == BreakAvoid || st.BreakInside == BreakAvoidPage || c.Box.cd().repeats && !st.breakInsideSet
 }
 
 // A repeated table header or footer takes its room from every page, so only
