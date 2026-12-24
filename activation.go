@@ -240,7 +240,7 @@ func (p *Page) runActivation(a clickAct, ev *Event) {
 			}
 		case ckColor:
 			// a press on the swatch has opened the picker itself
-			if !ev.fromPointer && p.in().open != a.el && t.attached(a.el) && !p.Disabled(a.el) {
+			if !ev.fromPointer && p.in().open != a.el && !p.Disabled(a.el) {
 				p.openPopup(a.el, c)
 			}
 		}

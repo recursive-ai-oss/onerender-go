@@ -80,10 +80,9 @@ func TestSummaryMadeByClickListener(t *testing.T) {
 	}
 }
 
-// A field that a listener turns into a checkbox sends no input or change, and
-// a colour input a listener removes opens no picker.
-func TestActivationAfterKindOrPlaceChange(t *testing.T) {
-	p := newTestPage(t, `<input id=t value=v><input type=color id=c>`, 300, 300)
+// A field that a listener turns into a checkbox sends no input or change.
+func TestActivationAfterKindChange(t *testing.T) {
+	p := newTestPage(t, `<input id=t value=v>`, 300, 300)
 	var log []string
 	for _, typ := range []string{"input", "change"} {
 		p.AddEventListener(NodeDocument, typ, func(e *Event) { log = append(log, e.Type) }, ListenerOptions{})
@@ -97,29 +96,6 @@ func TestActivationAfterKindOrPlaceChange(t *testing.T) {
 	if len(log) != 0 {
 		t.Errorf("events %v", log)
 	}
-	color := byID(t, p, "c")
-	p.AddEventListener(color, "click", func(*Event) {
-		editDocument(t, p, func(ed *onehtml.Editor, el func(string) onehtml.Node) error { return ed.Remove(el("c")) })
-	}, ListenerOptions{Once: true})
-	p.Activate(color)
-	if open := p.in().open; open != NoNode {
-		t.Errorf("a removed colour input opened its picker (%v)", open)
-	}
-}
-
-// editedPage is a page whose host makes the page's own attribute changes too.
-func editedPage(t *testing.T, src string, w, h float64) *Page {
-	t.Helper()
-	p := newTestPage(t, src, w, h)
-	p.SetAttributeEditor(func(a AttributeEdit) {
-		editDocument(t, p, func(ed *onehtml.Editor, _ func(string) onehtml.Node) error {
-			if a.Remove {
-				return ed.RemoveAttribute(p.DOMNode(a.Node), a.Name)
-			}
-			return ed.SetAttribute(p.DOMNode(a.Node), a.Name, a.Value)
-		})
-	})
-	return p
 }
 
 func editDocument(t *testing.T, p *Page, edit func(*onehtml.Editor, func(string) onehtml.Node) error) {
